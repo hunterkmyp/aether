@@ -4248,7 +4248,10 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 for (const m of allies(player).concat(partyMercs().filter((x) => x.dead))) if (m !== pc && (m.kind === "merc" || m.kind === "soldier" || m === player)) mercStep(m, dt);
                 for (const e of ents) if (e.team === 1 && (e.state !== "idle" || dist2(e, player) < 160)) aiStep(e, dt);
                 // 지형 · 충돌
-                if (pc.jv || pc.jy) { pc.jv -= 42 * dt; if (pc.flags.aeroscloak && keys[" "] && pc.jv < -3) pc.jv = -3; pc.jy = Math.max(0, (pc.jy || 0) + pc.jv * dt); if (pc.jy <= 0) { pc.jv = 0; } }
+                if (pc.jv || pc.jy) { pc.jv -= 42 * dt; if (pc.flags.aeroscloak && keys[" "] && pc.jv < -3) pc.jv = -3; pc.jy = Math.max(0, (pc.jy || 0) + pc.jv * dt); if (pc.jy <= 0) { const hard = Math.min(1, Math.abs(pc.jv) / 15); pc.jv = 0;   /* t167 착지: 먼지가 양옆으로 퍼지고 화면이 살짝 내려앉음 */
+                        if (!(typeof flyH === "number" && flyH > 1)) { const gy = heightAt(pc.p[0], pc.p[2]), dc = hex("#cdbb96"), n = 10 + Math.round(hard * 8); for (let k = 0; k < n; k++) { const an = (k / n) * 6.283 + Math.random() * 0.3, sp = 2.2 + Math.random() * 2.2 * (0.5 + hard); parts.push({ p: [pc.p[0] + Math.cos(an) * 0.7, gy + 0.18, pc.p[2] + Math.sin(an) * 0.7], v: [Math.cos(an) * sp, 0.5 + Math.random() * 0.7, Math.sin(an) * sp], life: 0.5, max: 0.5, c: dc, s: 0.24 + Math.random() * 0.14, g: -0.4, e: 0 }); } shake = Math.max(shake, 0.5 + hard * 0.9); } } }
+                if (pc.jy > 0 && !pc._jl && !(typeof flyH === "number" && flyH > 1)) { const gy = heightAt(pc.p[0], pc.p[2]), dc = hex("#cdbb96"); for (let k = 0; k < 6; k++) { const an = Math.random() * 6.283; parts.push({ p: [pc.p[0] + Math.cos(an) * 0.5, gy + 0.15, pc.p[2] + Math.sin(an) * 0.5], v: [Math.cos(an) * 1.4, 1.2 + Math.random(), Math.sin(an) * 1.4], life: 0.4, max: 0.4, c: dc, s: 0.2, g: -0.3, e: 0 }); } }   /* 뛰어오를 때 발밑 먼지 */
+                pc._jl = pc.jy > 0;
                 for (const e of ents) if (e !== pc && e.jy) { e.jy = 0; e.jv = 0; }
                 if (!SOUL()) { if (lmb && !win && !paused) { const s = SKILLS.find((x) => x.basic && x.cls === pc.cls); if (s && (pc.cds[s.id] || 0) <= 0 && !pc.cast && !pc.chan) useSkill(s); } }
                 else {   // 소울 모드: 짧게 클릭 = 약공격 · 길게 눌렀다 떼기 = 강공격 (기력 소모 · 0이면 공격 불가)
