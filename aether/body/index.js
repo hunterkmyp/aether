@@ -1,1 +1,1 @@
-window.AE_BODYIDS = {};   // t160 전신 그림 판 목록 (id: 키 · 0 = 사람 기본). 그림이 들어오면 여기에 추가
+window.AE_BODYIDS = { elder: 0, smith: 0, foe_wolf: 2.1 };   // 전신 그림 판 목록 (id: 키 · 0 = 사람 기본)
