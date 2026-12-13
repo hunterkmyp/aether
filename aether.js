@@ -3210,6 +3210,16 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
             // ================================================================ 상태
             const opts = { quality: 1, fx: 0, slot: 0 }; try { Object.assign(opts, JSON.parse(localStorage.getItem("game.aether.opts")) || {}); } catch { /* 무시 */ }
             const uiFx = { click: null, iris: -9, lp: null, lw: null, lwT: 0, npc: null, npcT: 0 };   // t166 화면 연출 상태 (누름 고리 · 장면 전환 · 창 등장 · 말풍선)
+            // t168 저절로 일어나는 싸움: 몬스터를 무리로 나누고 사이 나쁜 무리끼리 싸움 (그림 묶음 AE_BODYMAP 기준)
+            const FCLS = { pred: "wolf hound lion hyena panther bear croc spider scorpion seasnake griffon whelp basilisk", prey: "goat stag boar rat raccoon mole frog gull dove swan crow lizard beetle turtle peacock unicorn flyfish clam butterfly", undead: "skel ghoul wraith skknight drowned mummy necros bonedrake dragghost pharaoh", order: "knight cleric elfarcher angel arcguard dragoon centaur", outlaw: "bandit pirate archer assassin brute captain goblin ranger shaman witch lizardman", voidk: "cultist voidsol voidlord eye imp illusionist gargoyle" };
+            const FCMAP = {}; for (const k in FCLS) for (const g of FCLS[k].split(" ")) FCMAP["foe_" + g] = k;
+            const FHATE = { pred: ["prey"], undead: ["order", "outlaw"], order: ["undead", "outlaw", "voidk"], outlaw: ["order", "undead", "prey"], voidk: ["order"], prey: [] };
+            const fcls = (e) => { if (e._fc === undefined) { const g = (window.AE_BODYMAP || {})[e.kind]; e._fc = (!window.AE_BODYMAP ? undefined : (e.F && e.F.boss) || e.camp ? null : FCMAP[g] || null); } return e._fc; };
+            const hostileFoe = (a, b) => { const ca = fcls(a), cb = fcls(b); return !!ca && !!cb && FHATE[ca].includes(cb); };
+            const rivalNear = (e, R) => { let best = null, bd = R; for (const u of ents) { if (u === e || u.dead || u.team !== 1 || u.hide) continue; const d = Math.hypot(u.p[0] - e.p[0], u.p[2] - e.p[2]); if (d < bd && (hostileFoe(e, u) || hostileFoe(u, e) && u.threat.has(e))) { bd = d; best = u; } } return best; };
+            const bodyIdOf = (e) => (typeof BOSSPR !== "undefined" && BOSSPR[e.kind]) || (window.AE_BODYMAP || {})[e.kind] || "foe_" + ((e.F && e.F.rig) || e.kind);
+            const hasBody = (e) => !!window.AE_BODYIDS && window.AE_BODYIDS[bodyIdOf(e)] != null;
+            let nightSp = 30;
             const coinFx = [];   // t165 골드 획득 연출 (화면 좌표에서 골드 표시로 날아가는 동전)
             const saveKey = () => "game.aether.save" + (opts.slot + 1);
             const loadSlot = () => { try { return JSON.parse(localStorage.getItem(saveKey())); } catch { return null; } };
@@ -3514,6 +3524,8 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
             }
             function dealDamage(src, tgt, amt, elem, o = {}) {
                 if (!tgt || tgt.dead) return 0;
+                if (src && src.team === 1 && tgt.team === 1 && src !== tgt) { amt *= 3; tgt.threat.set(src, (tgt.threat.get(src) || 0) + 1); if (tgt.state === "idle") { tgt.hide = false; tgt.glowT = null; aggro(tgt); } }   /* t168 몬스터끼리: 서로 체력이 높아 3배로 */
+                if (src && src.team === 1 && src.F && nightK > 0.6 && (fcls(src) === "undead" || fcls(src) === "voidk")) amt *= 1.2;   /* t168 밤: 망령 · 해골 · 공허 무리가 사나워짐 */
                 if ((tgt === pc && (roll || (player.blinkInv || 0) > t)) || (tgt === player && deadT > 0)) { if (roll) floatTxt(tgt.p, "회피", "#ffffff"); return 0; }
                 const dot = elem === "burn" || elem === "poison" || elem === "bleed";
                 if (tgt === player && elem === "lightning" && tideOn()) amt *= 0.6;   // t115 조석의 축복: 번개 피해 -40%
@@ -3609,6 +3621,8 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 if (e === player && player.flags && player.flags.compass && t - (G2.cpT || -999) > 600) { G2.cpT = t; e.hp = e.maxHp * 0.5; e.dead = false; ADD(e, "stealth", 3); say("유령 선장의 나침반: 다시 일어섭니다!", P.cyan, 3); return; }
                 if (e.team === 1 && player.flags && player.flags.karonlamp) { player.soul = 1; floatTxt(player.p, "영혼 불꽃", "#8ad8ff", 8); }
                 e.hp = 0; e.dead = true; e.deathT = 0;
+                if (e.team === 1 && hasBody(e) && !(e.F && e.F.boss)) { e._corpse = 1; e._blood = ["pred", "prey", "order", "outlaw"].includes(fcls(e)) ? 1 : 0; }   /* t168 쓰러진 몸이 한동안 바닥에 남음 */
+                if (e.team === 1 && src && src.team === 1 && src !== e) { sparks(e.p, "#e8e0d0", 10); if (player.target === e) player.target = null; floatTxt([e.p[0], e.p[1] + 2.5, e.p[2]], "쓰러짐", "#c8c0b0", 8); return; }   /* 몬스터끼리 싸워 쓰러진 것은 보상 없음 */
                 if (e === player && has("dragonheart") && t - (G2.dhT || -999) > 300) { G2.dhT = t; e.dead = false; e.hp = e.maxHp * 0.5; explode(e.p, 10, 40 * power(e), e); floatTxt(e.p, "이그니스의 심장!", "#ff8a3a", 12); return; }
                 if (e === pc && e !== player) { pc = player; say("조종하던 용병이 쓰러져 주인공으로 돌아옵니다", P.orange, 2.5); }
                 if (e === player) { pc = player; deadT = 4; G2.deaths++; say("쓰러졌습니다 — 가까운 성소에서 다시 일어납니다", P.red, 3); api.sfx("lose"); return; }
@@ -4021,9 +4035,10 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 let best = null, bv = -1;
                 for (const [u, v] of e.threat) { if (u.dead || u.st.stealth || !ents.includes(u) || dist2(u, e) > 80) { e.threat.delete(u); continue; } if (v > bv) { bv = v; best = u; } }
                 if (!best) { const c = allies(player).filter((a) => !a.st.stealth && dist2(a, e) < 30).sort((a, b) => dist2(a, e) - dist2(b, e))[0]; if (c) { e.threat.set(c, 1); best = c; } }
+                if (!best && (e._rv = (e._rv || 0) - 1) < 0) { e._rv = 20; const r = rivalNear(e, 18); if (r) { e.threat.set(r, 0.8); best = r; } }   /* t168 가까운 앙숙 무리 */
                 return best;
             }
-            function foeShoot(e, T) { const F = e.F, from = [e.p[0], e.p[1] + 3 * (F.boss ? 2 : 1), e.p[2]], dir = V.norm(V.sub([T.p[0], T.p[1] + 2, T.p[2]], from)); projs.push({ p: from, v: V.mul(dir, F.arrow ? 60 : 34), elem: F.belem, dmg: F.dmg, r: 1.2, life: 2.5, col: F.bolt, size: F.arrow ? 0.5 : 0.9, team: 1, src: e, arrow: F.arrow, hitL: [] }); api.sfx("shoot"); }
+            function foeShoot(e, T) { const F = e.F, from = [e.p[0], e.p[1] + 3 * (F.boss ? 2 : 1), e.p[2]], dir = V.norm(V.sub([T.p[0], T.p[1] + 2, T.p[2]], from)); projs.push({ p: from, v: V.mul(dir, F.arrow ? 60 : 34), elem: F.belem, dmg: F.dmg, r: 1.2, life: 2.5, col: F.bolt, size: F.arrow ? 0.5 : 0.9, team: 1, src: e, arrow: F.arrow, hitL: [], tf: T.team === 1 ? T : null }); api.sfx("shoot"); }
             function aiStep(e, dt) {
                 if (e.dead) { e.deathT += dt; return; }
                 if (e.st.frozen || e.st.stun) { e.wind = 0; e.casting = null; return; }
@@ -4040,6 +4055,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                         if (near) { e.hide = false; e.glowT = null; e.threat.set(near, 1); aggro(e); e.atkCd = 0; e.ambT = 1.4; floatTxt([e.p[0], e.p[1] + 3, e.p[2]], "기습!", "#ff9a3a", 11); api.sfx("flag"); } return; }
                     const seen = allies(player).find((a) => !a.st.stealth && !(a === player && flyH > 8) && dist2(a, e) < (F.boss ? 30 : 24) * (a === player && player.flags.nyaongboots ? 0.3 : 1) * (a === player && crouch ? 0.45 : 1) * (F.boss || (a.p[0] - e.p[0]) * Math.sin(e.yaw) + (a.p[2] - e.p[2]) * Math.cos(e.yaw) > -1 ? 1 : 0.5));   /* t166 시야: 등 뒤는 절반 거리까지만 알아챔 */   // 앉기: 발견 거리 45%
                     if (seen && deadT <= 0) { e.threat.set(seen, 1); aggro(e); api.sfx("flag"); }
+                    else if ((e._ri = (e._ri || Math.random()) - dt) < 0) { e._ri = 0.9; if (Math.hypot(e.p[0] - player.p[0], e.p[2] - player.p[2]) < 70) { const r = rivalNear(e, 15); if (r && hostileFoe(e, r)) { e.threat.set(r, 0.8); aggro(e); if (!r.threat.has(e)) { r.threat.set(e, 0.8); if (r.state === "idle" && !r.hide) aggro(r); } floatTxt([e.p[0], e.p[1] + 3, e.p[2]], fcls(e) === "pred" ? "사냥!" : "적이다!", "#ffb86a", 9); } } }   /* t168 저절로 일어나는 싸움: 주인공 근처(70칸)에서만 앙숙을 찾음 */
                     e.wander -= dt; if (e.wander <= 0 || (e.wt && Math.hypot(e.wt[0] - e.p[0], e.wt[1] - e.p[2]) < 1.2 && e.wander < 5)) { e.wander = 7 + Math.random() * 2; e.pi = ((e.pi == null ? (Math.abs(e.home[0] + e.home[1]) | 0) : e.pi) + 1) % 4; const C4 = [[-6, -6], [6, -6], [6, 6], [-6, 6]][e.pi]; e.wt = [e.home[0] + C4[0], e.home[1] + C4[1]]; }   /* t166 순찰: 집 둘레 네 지점을 차례로 돎 */
                     if (e.wt && !e.st.root) { const wx = e.wt[0] - e.p[0], wz = e.wt[1] - e.p[2], wd = Math.hypot(wx, wz); if (wd > 1) { e.yaw = Math.atan2(wx, wz); e.p[0] += (wx / wd) * spd * 0.3 * dt; e.p[2] += (wz / wd) * spd * 0.3 * dt; e.walk += dt * 5; } }
                     return;
@@ -4067,7 +4083,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                     else if (e.slam) { e.yaw = Math.atan2(dx, dz); const hk = e.mv === "dslam" ? 0.88 : 0.75; e.hop = k < hk ? Math.sin(Math.min(1, k / (hk * 0.6)) * Math.PI / 2) * 7 : 7 * (1 - (k - hk) / (1 - hk)); }
                     else { e.yaw = Math.atan2(dx, dz); const wx = e.wpt[0] - e.p[0], wz = e.wpt[1] - e.p[2], wd = Math.hypot(wx, wz) || 1;
                         if (k < 0.6) { e.p[0] -= (wx / wd) * 1.5 * dt; e.p[2] -= (wz / wd) * 1.5 * dt; } else if (wd > 1) { e.p[0] += (wx / wd) * Math.min(wd, 18 * dt); e.p[2] += (wz / wd) * Math.min(wd, 18 * dt); } }
-                    if (e.wind <= 0) { e.hop = 0; if (e.slam || e.spin) { for (let a = 0; a < 6.28; a += 0.5) sparks([e.p[0] + Math.cos(a) * e.wr * 0.8, e.p[1] + 0.5, e.p[2] + Math.sin(a) * e.wr * 0.8], e.slam ? "#c8a070" : "#ff6b81", 2); } else fxTrail(e, "#ff9a8a", Math.max(2.4, Math.min(9, Math.hypot(e.wpt[0] - e.p[0], e.wpt[1] - e.p[2]) + e.wr * 0.5)), 1.1 + 1.1 * ((RIGS[rigOf(e)] || {}).s || 1) * (F.scale || 1), 0.2);   /* 적 근접 타격 궤적 (붉은색) */ e.spin = e.slam = false; const MV = MOVES[e.mv] || MOVES.hit; for (const a of allies(player)) if (Math.hypot(a.p[0] - e.wpt[0], a.p[2] - e.wpt[1]) < e.wr + a.r * 0.5) { dealDamage(e, a, F.dmg * MV.mul * (e.ph2 ? 1.15 : 1), e.kind === "king" ? "dark" : e.kind === "treant" ? "earth" : "phys", { kb: (F.boss ? 14 : 8) * MV.kb, ub: MV.ub }); if (MV.grab && a === player && !roll) { ADD(a, "stun", 1.1); floatTxt(a.p, "붙잡힘!", "#ff6a5a", 11); } if (MV.stam && a === player && a.holdBlock) stamina = Math.max(0, stamina - MV.stam); } sparks([e.wpt[0], e.p[1], e.wpt[1]], MV.col || "#ffffff", 6);
+                    if (e.wind <= 0) { e.hop = 0; if (e.slam || e.spin) { for (let a = 0; a < 6.28; a += 0.5) sparks([e.p[0] + Math.cos(a) * e.wr * 0.8, e.p[1] + 0.5, e.p[2] + Math.sin(a) * e.wr * 0.8], e.slam ? "#c8a070" : "#ff6b81", 2); } else fxTrail(e, "#ff9a8a", Math.max(2.4, Math.min(9, Math.hypot(e.wpt[0] - e.p[0], e.wpt[1] - e.p[2]) + e.wr * 0.5)), 1.1 + 1.1 * ((RIGS[rigOf(e)] || {}).s || 1) * (F.scale || 1), 0.2);   /* 적 근접 타격 궤적 (붉은색) */ e.spin = e.slam = false; const MV = MOVES[e.mv] || MOVES.hit; for (const a of (T && T.team === 1 ? [T] : allies(player))) if (Math.hypot(a.p[0] - e.wpt[0], a.p[2] - e.wpt[1]) < e.wr + a.r * 0.5) { dealDamage(e, a, F.dmg * MV.mul * (e.ph2 ? 1.15 : 1), e.kind === "king" ? "dark" : e.kind === "treant" ? "earth" : "phys", { kb: (F.boss ? 14 : 8) * MV.kb, ub: MV.ub }); if (MV.grab && a === player && !roll) { ADD(a, "stun", 1.1); floatTxt(a.p, "붙잡힘!", "#ff6a5a", 11); } if (MV.stam && a === player && a.holdBlock) stamina = Math.max(0, stamina - MV.stam); } sparks([e.wpt[0], e.p[1], e.wpt[1]], MV.col || "#ffffff", 6);
                         if (e.combo > 0) { e.combo--; e.wind = e.windMax = 0.32; e.mv = e.mvc || "hit"; e.wpt = [e.p[0] + (dx / d) * F.range * 0.7, e.p[2] + (dz / d) * F.range * 0.7]; } else { e.atkCd = (F.boss ? 1.3 : 1.2 + Math.random() * 0.7) * (e.ph2 ? 0.75 : 1); e.mv = null; } } return; }
                 if (e.casting) {   // 시전 동작: 몸이 떠오르며 손끝에 빛이 모이고, 쏠 때 뒤로 반동
                     e.casting.t += dt; e.yaw = Math.atan2(dx, dz); const k = e.casting.t / e.casting.dur; e.hop = F.arrow ? 0 : 0.9 * k + Math.sin(t * 9) * 0.15;
@@ -4203,7 +4219,10 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 if (paused || win) return;
                 G2.playT += dt; G2.mealT = Math.max(0, G2.mealT - dt); G2.blessT = Math.max(0, G2.blessT - dt);
                 // 하루 (10분) · 품삯 · 요새 생산
-                const day0 = Math.floor(dayT); dayT += dt / 600; if (Math.floor(dayT) > day0) newDay();
+                const day0 = Math.floor(dayT); dayT += dt / 600;
+                { const nt = nightK > 0.62; if (G2._nt === undefined) G2._nt = nt; if (nt !== G2._nt) { G2._nt = nt; say(nt ? "밤이 되었습니다 — 망령과 해골이 사나워지고, 들판에 밤의 망령이 떠돕니다" : "날이 밝았습니다 — 밤의 망령이 사라집니다", nt ? "#b8a0ff" : "#ffe8a0", 4); if (!nt) for (const e of ents) if (e.nightOnly && !e.dead) { e.dead = true; e.deathT = 2; e._corpse = 0; sparks(e.p, "#b8a0ff", 8); } }   /* t168 밤낮 전환 */
+                    nightSp = (typeof nightSp === "number" ? nightSp : 30) - dt; if (nt && nightSp <= 0 && deadT <= 0) { nightSp = 55 + Math.random() * 30; const p = player.p, town = NPCS.some((n) => Math.hypot(n.x - p[0], n.z - p[2]) < 70), cnt = ents.filter((e) => e.nightOnly && !e.dead).length;
+                        if (!town && cnt < 3 && FOES.wraith && !(typeof flyH === "number" && flyH > 8)) { const a = Math.random() * 6.283, x = p[0] + Math.cos(a) * 26, z = p[2] + Math.sin(a) * 26; if (tileAt(x, z) && !seaBlock(x, z)) { const e = spawnFoe("wraith", x, z, Math.max(1, player.lv), null); e.nightOnly = 1; e.name = "밤의 망령"; e.glowT = [0.75, 0.7, 1.25]; floatTxt([x, e.p[1] + 3, z], "…", "#b8a0ff", 10); } } } } if (Math.floor(dayT) > day0) newDay();
                 G2.prodT = (G2.prodT || 0) + dt; if (G2.prodT >= 60) { G2.prodT = 0; if (G2.fort) produce(1); }
                 if (deadT > 0) { deadT -= dt; if (deadT <= 0) respawn(); return; }
                 for (const u of ents) unitTick(u, dt);
@@ -4271,7 +4290,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                     if (Math.random() < (pr.arrow ? 0.3 : 0.8)) parts.push({ p: pr.p.slice(), v: [(Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2], life: 0.3, max: 0.3, c: hex(pr.col), s: pr.size * 0.6, e: 1 });
                     let hit = pr.p[1] < heightAt(pr.p[0], pr.p[2]) + 0.2 ? "ground" : null;
                     if (!hit && pr.team === 1) { const sz = zones.find((z) => z.kind === "steam" && Math.hypot(z.x - pr.p[0], z.z - pr.p[2]) < z.r); if (sz && Math.random() < 0.04) { pr.dead = true; continue; } }
-                    for (const e of ents) if (!hit && !e.dead && e.team !== pr.team && !pr.hitL.includes(e) && Math.hypot(e.p[0] - pr.p[0], e.p[2] - pr.p[2]) < e.r + pr.r && pr.p[1] < e.p[1] + 5 * (e.F && e.F.boss ? 2 : 1) && pr.p[1] > e.p[1] - 1) { hit = e; }
+                    for (const e of ents) if (!hit && !e.dead && (e.team !== pr.team || e === pr.tf) && !pr.hitL.includes(e) && Math.hypot(e.p[0] - pr.p[0], e.p[2] - pr.p[2]) < e.r + pr.r && pr.p[1] < e.p[1] + 5 * (e.F && e.F.boss ? 2 : 1) && pr.p[1] > e.p[1] - 1) { hit = e; }
                     if (!hit && pr.team === 0) for (const b of barrels) if (b.alive && Math.hypot(b.p[0] - pr.p[0], b.p[2] - pr.p[2]) < 2 && pr.p[1] < b.p[1] + 3) { hitBarrel(b, pr.elem, pr.src); hit = "barrel"; }
                     if (hit && hit !== "ground" && hit !== "barrel" && pr.pierce) { pr.hitL.push(hit); dealDamage(pr.src, hit, pr.dmg, pr.elem, { proj: true, ranged: true }); if (pr.hitL.length < 3) continue; }
                     if (hit || pr.life <= 0) {
@@ -4286,7 +4305,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                     }
                 }
                 projs = projs.filter((p) => !p.dead);
-                ents = ents.filter((e) => !(e.dead && e.team === 1 && e.deathT > 3));
+                ents = ents.filter((e) => !(e.dead && e.team === 1 && e.deathT > (e._corpse ? 45 : 3)));
                 // 야영지 다시 채우기 (모두 쓰러지고 3분 뒤 · 플레이어가 멀리 있을 때 · 보스 야영지는 퀘스트 뒤 안 채움)
                 if (player.lv >= 50) for (const iv of invade) { if (iv.e && !iv.e.dead) continue; iv.t -= dt; const d = Math.hypot(player.p[0] - iv.L.x, player.p[2] - iv.L.z); if (iv.t > 0 || d > 260) continue; iv.t = 600; const a = Math.random() * 6.28; iv.e = spawnFoe(iv.kind, iv.L.x + Math.cos(a) * 60, iv.L.z + Math.sin(a) * 60, 60, null); say(`[수도 방어 침공] 경보! 적의 정예가 수도 외곽 성벽을 넘어 침투했습니다! (${FOES[iv.kind].name})`, "#ff7a6a", 6); G2.evMark = { x: iv.e.p[0], z: iv.e.p[2] }; }
                 for (const cp of camps) if (cp.members.length && cp.members.every((m) => m.dead)) { cp.t += dt; const once = cp.chief || cp.fort || cp.at === "castle"; if (!once && cp.t > 180 && Math.hypot(player.p[0] - cp.L.x, player.p[2] - cp.L.z) > 160) fillCamp(cp); }
@@ -5411,6 +5430,7 @@ float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,u
                 const vis = (p, r = 220) => Math.hypot(p[0] - player.p[0], p[2] - player.p[2]) < r;
                 // 장판
                 for (const e of ents) if (e.team === 1 && !e.dead && e.state === "idle" && !e.hide && !e.F.boss && Math.hypot(e.p[0] - player.p[0], e.p[2] - player.p[2]) < 34 && vis(e.p)) { const sy2 = Math.sin(e.yaw), cy2 = Math.cos(e.yaw); draw(fanM, modelS([cy2, 0, -sy2], [0, 1, 0], [sy2, 0, cy2], [e.p[0], heightAt(e.p[0], e.p[2]) + 0.14, e.p[2]], 5, 1, 5), pal("#e8d27a"), 0.7); }   /* t166 순찰 중인 적의 앞쪽 시야 표시 */
+                if (nightK > 0.45) { const k = Math.min(1, (nightK - 0.45) / 0.25); for (const n of NPCS) { if (n.obj || (n.needQ && !G2.fort) || Math.hypot(n.x - player.p[0], n.z - player.p[2]) > 90 || !vis([n.x, 0, n.z], 90)) continue; const fl = 0.9 + Math.sin(t * 7 + n.x) * 0.06; flatAt(disc, n.x + 1.2, n.z + 0.6, 3.4 * fl * k, "#c8862e", 1.6, 0.07); flatAt(disc, n.x + 1.2, n.z + 0.6, 1.5 * fl * k, "#ffd27a", 2.2, 0.1); } }   /* t168 밤: 사람 곁 등불빛이 바닥에 번짐 */
                 for (const z of zones) { if (!vis([z.x, 0, z.z])) continue; const col = z.col || { water: "#4a8ad8", oil: "#3a2a1a", fire: "#ff7a3a", poison: "#5ac85a", steam: "#e8eef8", trap: "#8a6a3a", rain: "#d8c890" }[z.kind]; flatAt(z.kind === "rain" || z.kind === "trap" ? ringM : disc, z.x, z.z, z.r * Math.min(1, z.t * 2 + (z.kind === "rain" ? 1 : 0)), col, z.kind === "fire" || z.kind === "poison" || z.kind === "steam" ? 1 : 0, 0.2); if (z.kind === "fire" && Math.random() < 0.5) parts.push({ p: [z.x + (Math.random() - 0.5) * z.r, heightAt(z.x, z.z) + 0.5, z.z + (Math.random() - 0.5) * z.r], v: [0, 5 + Math.random() * 4, 0], life: 0.5, max: 0.5, c: hex(Math.random() < 0.5 ? "#ff8a3a" : "#ffd479"), s: 0.5, g: 2, e: 1 }); if (z.kind === "poison" && Math.random() < 0.3) parts.push({ p: [z.x + (Math.random() - 0.5) * z.r, heightAt(z.x, z.z) + 1, z.z + (Math.random() - 0.5) * z.r], v: [0, 1.5, 0], life: 1, max: 1, c: hex("#7ee07a"), s: 0.9, g: 0, e: 1 }); }
                 for (const b of barrels) if (b.alive && vis(b.p)) { box([b.p[0], b.p[1] + 1.3, b.p[2]], [1.8, 2.6, 1.8], "#8a5a2a"); box([b.p[0], b.p[1] + 1.3, b.p[2]], [1.95, 0.3, 1.95], "#3a2a1a"); box([b.p[0], b.p[1] + 2.7, b.p[2]], [0.7, 0.3, 0.7], "#ffb347", 1); }
                 // 채집물 · 상자 · 유성
@@ -5475,7 +5495,7 @@ float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,u
                 // 인물
                 const mt = mounted();
                 for (const e of ents) { if (!vis(e.p, 200)) continue; if (e === pc && fp) continue; if (e === player && deadT > 0) continue;
-                    let dzv = 0; e._dis = 0; if (e.dead && e.team === 1 && fxOn("dissolve")) { e._dis = 1; dzv = Math.max(0, (e.deathT - 0.1) / 1.0); if (dzv >= 1) continue; fxDisSet([1.0, 0.82, 0.4, 0.02 + dzv * 0.97]);   // 디졸브 소멸: 노이즈 기준값이 올라가며 사라지고 경계가 빛남 + 불씨
+                    let dzv = 0; e._dis = 0; if (e._corpse && e.deathT < 42) { if (e._blood) flatAt(disc, e.p[0], e.p[2], Math.min(1, e.deathT / 1.6) * 1.5 * ((e.F && e.F.scale) || 1), "#5e0f14", 0.35, 0.09); } else if (e.dead && e.team === 1 && fxOn("dissolve")) { e._dis = e._corpse ? 0 : 1; dzv = Math.max(0, (e.deathT - (e._corpse ? 42 : 0.1)) / (e._corpse ? 3 : 1.0)); if (dzv >= 1) continue; fxDisSet([1.0, 0.82, 0.4, 0.02 + dzv * 0.97]);   // 디졸브 소멸: 노이즈 기준값이 올라가며 사라지고 경계가 빛남 + 불씨
                         if (Math.random() < 0.6) { const hh = ((RIGS[rigOf(e)] || {}).s || 1) * 3; parts.push({ p: [e.p[0] + (Math.random() - 0.5) * 1.6, e.p[1] + Math.random() * hh, e.p[2] + (Math.random() - 0.5) * 1.6], v: [(Math.random() - 0.5) * 1.2, 2.5 + Math.random() * 3, (Math.random() - 0.5) * 1.2], life: 0.7, max: 0.7, c: hex(Math.random() < 0.5 ? "#ffd479" : "#ff9a3a"), s: 0.16, g: -1, e: 1 }); } }
                     const MR = curMount() ? curMount().rig : "horse", seat = [0, (RIGS[MR].seat || 2.65) - 0.75, 0]; if (e === player) { if (mt) { drawRig(draw, Object.assign({}, e, flyH > 2 ? { walk: 0 } : {}), MR); drawRig(draw, Object.assign({}, e, { walk: 0 }), rigOf(e), seat); } else drawRig(draw, e, rigOf(e)); } else { if (e.kind === "merc" && mt) { drawRig(draw, e, MR); drawRig(draw, Object.assign({}, e, { walk: 0 }), rigOf(e), seat); } else withOl(e.team === 1 ? "foe" : "ally", e.p, () => drawRig(draw, e, rigOf(e))); } if (e._dis) fxDisSet([0, 0, 0, 0]); }
                 if (fp && !deadT) {   // 1인칭 손 · 무기 · 막기 자세 · 직업별 패링 동작
