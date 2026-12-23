@@ -91,7 +91,7 @@
     //   장면은 480×270 화면 밖 버퍼에 그린 뒤, 후처리(틸트시프트 흐림 · 4×4 디더링 · 가장자리 어둡게)로 캔버스에 옮긴다
     // ---------------------------------------------------------------- 2026-11-30 그래픽 효과 공통 (window.AE_FX 스위치): 높이 안개+흐르는 노이즈 · 빛 단계 끊기 · 디졸브 · 거울 물 자르기
     //   uFx = (높이 안개 세기[0=끔], 안개 윗면 높이, 안개 두께, 시간) · uFx2 = (빛 단계 수[0=끔], 1=거울 패스(수면 아래 버림) 2=본 패스(물에 반사), 수면 높이, -) · uDis = (경계 빛 색 rgb, 기준값[0=끔])
-    const FXLIB = `uniform vec4 uFx,uFx2,uDis,uCut;
+    const FXLIB = `uniform vec4 uFx,uFx2,uDis,uCut,uEnv;
 void fxCut(vec3 w,vec3 cam,float ny){if(uCut.w<.5||ny>.92||(uFx2.y>.5&&uFx2.y<1.5))return;vec3 a=uCut.xyz-cam;float l=length(a);a/=l;vec3 q=w-cam;float s=dot(q,a);if(s>l-.4)return;float r=length(q-a*s),R=3.1+2.6*(1.-max(s,0.)/l);if(r<R)discard;}
 float fxh(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float fxn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(fxh(i),fxh(i+vec3(1.,0.,0.)),f.x),mix(fxh(i+vec3(0.,1.,0.)),fxh(i+vec3(1.,1.,0.)),f.x),f.y),mix(mix(fxh(i+vec3(0.,0.,1.)),fxh(i+vec3(1.,0.,1.)),f.x),mix(fxh(i+vec3(0.,1.,1.)),fxh(i+vec3(1.,1.,1.)),f.x),f.y),f.z);}
@@ -99,15 +99,20 @@ float fxFog(vec3 w,vec3 cam,float fogD){float ds=length(w-cam);float fg=1.-exp(-
 if(uFx.x>0.){float hf=clamp((uFx.y-w.y)/uFx.z,0.,1.);float nz=fxn(vec3(w.xz*.03+uFx.w*vec2(.06,.025),uFx.w*.05))*.65+fxn(vec3(w.xz*.1-uFx.w*vec2(.04,.07),w.y*.12))*.35;
 float hd=hf*(1.-exp(-ds/(fogD*.5)))*(.3+1.4*nz)*uFx.x;fg=1.-(1.-fg)*(1.-clamp(hd,0.,1.));}
 return clamp(fg,0.,.92);}
+float fxCld(vec3 w){return uEnv.z<=0.?1.:1.-.5*uEnv.z*smoothstep(.44,.7,fxn(vec3(w.xz*.013+uFx.w*vec2(.035,.016),3.7)));}
+vec3 fxSea(vec3 c,vec3 w,float k){if(uEnv.w<-.5||c.g<c.r*1.03||c.b>c.g*.62)return c;float l=dot(c,vec3(.3,.6,.1)),v=fxn(vec3(w.x*.055,0.,w.z*.055)),q=fxh(floor(w*2.2));float a=clamp(uEnv.w-1.,0.,1.)*(1.-clamp(uEnv.w-2.,0.,1.)),wi=clamp(uEnv.w-2.,0.,1.),sp=1.-clamp(uEnv.w,0.,1.);
+vec3 au=v<.42?mix(vec3(1.7,.5,.22),vec3(1.9,.95,.3),v*2.4):mix(vec3(1.9,.95,.3),vec3(1.85,1.5,.42),(v-.42)*1.8);c=mix(c,au*l*(.85+.3*q),a*k);
+c=mix(c,vec3(1.25,1.12,.95)*l,wi*.7*k);c=mix(c,vec3(1.9,1.25,1.45)*(l*.85+.14),sp*k*step(.55,k)*smoothstep(.46,.54,v)*step(.16,q));return mix(c,c*vec3(1.06,1.1,.9),sp*.6);}
+vec3 fxSnow(vec3 L,vec3 w,float up,vec3 li){if(uEnv.x<=.01)return L;float nz=fxn(w*vec3(.32,.5,.32))*.6+fxn(w*vec3(1.7,1.2,1.7))*.4;float c=smoothstep(1.02-uEnv.x,1.3-uEnv.x,nz+.32*up)*smoothstep(.3,.7,up);return mix(L,vec3(.9,.94,1.)*li*(.94+.08*fxh(floor(w*9.))),c*.94);}
 float fxToon(float d){return uFx2.x>0.?floor(d*uFx2.x+.5)/uFx2.x:d;}
 vec3 fxDis(vec3 w,vec3 L){if(uFx2.y>.5&&uFx2.y<1.5&&w.y<uFx2.z)discard;if(uDis.w>0.){float nz=fxn(w*2.1+vec3(0.,-uFx.w*.7,0.))*.72+fxh(floor(w*6.))*.28;if(nz<uDis.w)discard;if(nz<uDis.w+.07)L=uDis.rgb;}return L;}
 `;
-    const VS = `attribute vec3 aP,aN,aC;attribute float aF;uniform mat4 uVP,uM;uniform vec3 uCam;uniform float uHull;varying vec3 vW,vN,vC;varying float vF;
-void main(){vec4 w=uM*vec4(aP,1.);vN=mat3(uM)*aN;if(uHull>0.)w.xyz+=normalize(vN)*uHull*(1.+length(w.xyz-uCam)*.11);vW=w.xyz;vC=aC;vF=aF;gl_Position=uVP*w;}`;   // uHull: 캐릭터 바깥 테두리 (부풀린 껍데기)
+    const VS = `attribute vec3 aP,aN,aC;attribute float aF;uniform mat4 uVP,uM;uniform vec3 uCam;uniform float uHull;uniform vec2 uSway;varying vec3 vW,vN,vC;varying float vF;
+void main(){vec4 w=uM*vec4(aP,1.);if(uSway.x>0.&&(aC.g>aC.r*1.03||aC.r>.5)){float g=sin(w.x*.09+w.z*.07+uSway.y*.8)*.5+.5;w.xz+=vec2(sin(w.x*.6+w.y*.5+uSway.y*2.1),cos(w.z*.7+w.y*.4+uSway.y*1.7))*(.05+.13*g)*uSway.x;}vN=mat3(uM)*aN;if(uHull>0.)w.xyz+=normalize(vN)*uHull*(1.+length(w.xyz-uCam)*.11);vW=w.xyz;vC=aC;vF=aF;gl_Position=uVP*w;}`;   // uHull: 캐릭터 바깥 테두리 (부풀린 껍데기)
     const FS = `precision highp float;varying vec3 vW,vN,vC;varying float vF;uniform vec3 uCam,uSun,uFog,uTint,uAmb,uSunC,uOl;uniform float uT,uEmis,uFogD,uHull,uPat;uniform sampler2D uMirT;uniform vec2 uMirR;
 `+FXLIB+`float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-void main(){vec3 n=normalize(vN);if(uHull<.0001&&uPat<9.)fxCut(vW,uCam,n.y);vec3 vv=normalize(uCam-vW);if(dot(n,vv)<0.)n=-n;vec3 c=vC*uTint;
-float d=fxToon(max(dot(n,uSun),0.));vec3 L=c*(uAmb+uSunC*d);
+void main(){vec3 n=normalize(vN);if(uHull<.0001&&uPat<9.)fxCut(vW,uCam,n.y);vec3 vv=normalize(uCam-vW);if(dot(n,vv)<0.)n=-n;vec3 c=vC*uTint;float WD=(uEmis<.5&&uHull<.0001&&(vF<1.5||vF>3.5))?1.:0.;if(WD>.5&&uEnv.w>-.5)c=fxSea(c,vW,vF>3.5&&vF<4.5?1.:.5);
+float cs=fxCld(vW);float d=fxToon(max(dot(n,uSun),0.))*cs;vec3 L=c*(uAmb+uSunC*d);
 if(vF>.5&&vF<1.5&&abs(n.y)<.5){vec2 g=vec2((abs(n.x)>abs(n.z)?vW.z:vW.x)/5.2,vW.y/4.2);vec2 q=fract(g);vec2 ci=floor(g);if(hs(ci+vec2(7.,3.))>.45){if(q.x>.4&&q.x<.6&&q.y>.38&&q.y<.72)L=hs(ci)>.4?vec3(1.,.82,.45):c*vec3(.35,.45,.6);else if(q.x>.37&&q.x<.63&&q.y>.34&&q.y<.76)L*=.45;}}
 float PF=max(vF,uPat);if(PF>3.5&&PF<4.5&&uEmis<.5){vec3 an=abs(n);vec2 uv=an.y>.6?vW.xz:(an.x>an.z?vW.zy:vW.xy);float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),sat=(mx-mn)/(mx+.001);
 vec2 cl=floor(uv*8.);float nz=hs(cl),nz2=hs(floor(uv*3.));
@@ -127,8 +132,15 @@ if(uFx2.y>1.5&&abs(vW.y-uFx2.z)<.06){float dw=length(vW-uCam);float w1=sin(vW.x*
 vec2 of=floor(vec2(w1,w2*1.6)*(.004/uMirR.y)/(1.+dw*.03)/3.+.5)*3.;vec3 rf=texture2D(uMirT,clamp((gl_FragCoord.xy+of)*uMirR,.002,.998)).rgb;
 float fr=.1+.82*pow(1.-clamp(vv.y,0.,1.),3.);L=mix(L*vec3(.72,.86,1.),rf*(.86+.14*c),fr);if(hs(floor(vW.xz*2.)+floor(uT*3.))>.992)L+=vec3(.35);}
 else if(hs(floor(vW.xz*2.)+floor(uT*3.))>.985)L=vec3(1.);}
-if(vF>2.5||uEmis>.5)L=c;
-L=fxDis(vW,L);float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,uFog,fg),sqrt(clamp(ds/600.,0.,1.)));if(uHull>0.)gl_FragColor.rgb=mix(uOl,uFog,min(fg,.8));}`;
+if(vF>5.5&&vF<6.5&&uEmis<.5){vec2 g=vW.xz;float a=fxn(vec3(g*.3,1.)),b=fxn(vec3(g*1.6,4.));L*=.8+.24*a+.16*b;
+if(n.y<.78){float st=fxn(vec3(vW.y*1.5+a*2.2,(g.x+g.y)*.1,2.)),cr=fxn(vec3(g.x*.9,vW.y*.5,g.y*.9));L*=.78+.44*st;if(abs(cr-.5)<.022)L*=.6;}
+else if(c.g<c.r*1.02){vec2 q=g*1.15,ip=floor(q),f=fract(q)-.5-(vec2(hs(ip),hs(ip+3.))-.5)*.5;float h=hs(ip+9.),r=.1+.2*h;if(h>.52){float e=length(f*vec2(1.,1.25));if(e<r)L*=1.18+.5*(f.y+f.x)*-1.;else if(e<r+.07)L*=.76;}L*=.94+.12*hs(floor(g*7.));}
+else L*=.9+.2*hs(floor(g*vec2(6.,4.)+a*3.));}
+if((vF>2.5&&vF<3.5)||uEmis>.5)L=c;
+float ds=length(vW-uCam);
+if(WD>.5&&ds>1.6){vec3 li=uAmb+uSunC*d;if(uEnv.y>.01){float up=smoothstep(.75,.95,n.y);L*=1.-.3*uEnv.y*(.4+.6*up);if(vF>5.5&&up>.5&&ds<70.){float pd=smoothstep(.57,.66,fxn(vec3(vW.x*.16,8.,vW.z*.16)))*uEnv.y;if(pd>.01){vec2 q=vW.xz*1.1,ip=floor(q),f=fract(q)-.5;float ph=fract(uT*1.4+hs(ip)*7.),rg=smoothstep(.05,.0,abs(length(f)-ph*.45))*(1.-ph);float fr=.25+.6*pow(1.-clamp(vv.y,0.,1.),2.);L=mix(L,uFog*(.75+.3*fxn(vec3(vW.xz*.5,uT*.6))),pd*fr)+rg*pd*.35;}}}
+L=fxSnow(L,vW,n.y,li);}
+L=fxDis(vW,L);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,uFog,fg),sqrt(clamp(ds/600.,0.,1.)));if(uHull>0.)gl_FragColor.rgb=mix(uOl,uFog,min(fg,.8));}`;
     // 풀 · 꽃 (인스턴싱: 한 모양을 수만 개 · 바람에 흔들리고 사람 근처에서 눕는다)
     const GVS = `attribute vec3 aP,aC;attribute vec3 iO;attribute vec4 iS;uniform mat4 uVP;uniform float uT;uniform vec3 uPush;varying vec3 vW,vC;
 void main(){vec3 p=aP*iS.x;float h=aP.y;float sw=sin(uT*1.8+iO.x*.31+iO.z*.23)*.18*h;vec2 dp=iO.xz-uPush.xz;float dl=length(dp);
@@ -138,7 +150,7 @@ vec3 fc=iS.z<.5?vec3(.5,.38,.88):iS.z<1.5?vec3(.96,.94,1.):iS.z<2.5?vec3(1.,.55,
 vec3 gt=iS.y>7.5?vec3(.6,.45,.4):iS.y>6.5?vec3(1.7,1.4,.8):iS.y>5.5?vec3(.85,.9,.6):iS.y>4.5?vec3(1.6,1.45,1.9):iS.y>3.5?vec3(.55,.6,.8):iS.y>2.5?vec3(1.75,1.35,.55):iS.y>1.5?vec3(1.45,1.05,.6):vec3(1.);
 vC=aC.r<0.?fc:aC*gt*(.85+.3*fract(iO.x*.131+iO.z*.071));gl_Position=uVP*vec4(w,1.);}`;
     const GFS = `precision highp float;varying vec3 vW,vC;uniform vec3 uCam,uFog,uAmb,uSunC;uniform float uFogD;
-`+FXLIB+`void main(){if(uFx2.y>.5&&uFx2.y<1.5&&vW.y<uFx2.z)discard;fxCut(vW,uCam,0.);vec3 L=vC*(uAmb+uSunC*.85);float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,uFog,fg),sqrt(clamp(ds/600.,0.,1.)));}`;
+`+FXLIB+`void main(){if(uFx2.y>.5&&uFx2.y<1.5&&vW.y<uFx2.z)discard;fxCut(vW,uCam,0.);vec3 li=uAmb+uSunC*.85*fxCld(vW);vec3 L=fxSea(vC,vW,.5)*li;if(uEnv.x>.01)L=mix(L,vec3(.9,.94,1.)*li,smoothstep(.2,.7,uEnv.x+.4*(fxn(vW*vec3(.32,.5,.32))-.5))*.86);float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,uFog,fg),sqrt(clamp(ds/600.,0.,1.)));}`;
     // 반투명 · 더하기 합성 패스 (검 궤적 · 불 · 방어막 등에 함께 씀): 위치3 + 색4(알파) · 안개 적용
     const FXVS = `attribute vec3 aP;attribute vec4 aC;uniform mat4 uVP;varying vec3 vW;varying vec4 vC;void main(){vW=aP;vC=aC;gl_Position=uVP*vec4(aP,1.);}`;
     const FXFS = `precision highp float;varying vec3 vW;varying vec4 vC;uniform vec3 uCam,uFog;uniform float uFogD,uAdd;
@@ -148,7 +160,7 @@ vC=aC.r<0.?fc:aC*gt*(.85+.3*fract(iO.x*.131+iO.z*.071));gl_Position=uVP*vec4(w,1
 void main(){vec3 p=aP*vec3(1.,iS.x,1.);float h=aP.y*iS.x;float g=sin(dot(iO.xz,vec2(.085,.06))+uT*1.25)*.5+.5;float g2=sin(iO.x*.31+iO.z*.23+uT*2.7);float g3=sin(dot(iO.xz,vec2(-.03,.11))+uT*.6)*.5+.5;
 float bend=(.10+.5*g*g3)*h*h*.42+.05*g2*h;vec2 dp=iO.xz-uPush.xz;float dl=length(dp);vec2 push=dl<2.6?normalize(dp+vec2(.001))*(2.6-dl)*.45*h:vec2(0.);float c=cos(iS.w),s=sin(iS.w);
 vec3 w=iO+vec3(p.x*c-p.z*s+bend*.8+push.x,p.y-bend*bend*.12,p.x*s+p.z*c+bend*.6+push.y);vW=w;
-vec3 gt=iS.y>7.5?vec3(.6,.45,.4):iS.y>6.5?vec3(1.7,1.4,.8):iS.y>5.5?vec3(.85,.9,.6):iS.y>4.5?vec3(1.6,1.45,1.9):iS.y>3.5?vec3(.55,.6,.8):iS.y>2.5?vec3(1.75,1.35,.55):iS.y>1.5?vec3(1.45,1.05,.6):vec3(1.);
+vec3 gt=iS.y>7.5?vec3(.6,.45,.4):iS.y>6.5?vec3(1.7,1.4,.8):iS.y>5.5?vec3(.85,.9,.6):iS.y>4.5?vec3(1.6,1.45,1.9):iS.y>3.5?vec3(.55,.6,.8):iS.y>2.5?vec3(1.42,1.14,.58):iS.y>1.5?vec3(1.32,.98,.62):vec3(1.);
 vec3 fc=iS.z<.5?vec3(.5,.38,.88):iS.z<1.5?vec3(.96,.94,1.):iS.z<2.5?vec3(1.,.55,.2):iS.z<3.5?vec3(1.,.86,.3):iS.z<4.5?vec3(.55,.75,1.):iS.z<5.5?vec3(.9,.25,.3):vec3(.6,.95,1.);
 float pt=sin(iO.x*.045+iO.z*.03)*sin(iO.z*.052-iO.x*.021);vC=aC.r<0.?fc:aC*gt*(.86+.22*fract(iO.x*.131+iO.z*.071)+.1*pt)*(1.+.28*g*g3*aP.y);gl_Position=uVP*vec4(w,1.);}`;
     const SKYFS2 = `precision highp float;varying vec2 vQ;uniform mat4 uInv;uniform vec3 uSun,uHor,uTop;uniform float uT;
@@ -162,6 +174,32 @@ vec3 cc=mix(uHor*.72+vec3(.04),vec3(1.,.97,.92)*(.55+.45*length(uHor)),smoothste
 vec2 dr=normalize(d.xz+vec2(.0001));float r1=1.-abs(2.*fbm(dr*2.6+vec2(11.,4.))-1.);float mk=smoothstep(.35,.7,n2(dr*1.3+vec2(3.,8.)));float h1=.012+.26*pow(r1,2.4)*mk+.03*fbm(dr*9.);
 if(d.y<h1){vec3 mc=mix(uHor,uHor*vec3(.42,.5,.6),.62);mc=mix(mc,uHor,smoothstep(h1*.9,0.,d.y)*.55);mc*=.94+.1*n2(vec2(dr.x*40.,d.y*60.));c=mc;}
 float h2=.006+.075*fbm(dr*6.+vec2(2.,17.))+.02*fbm(dr*23.);if(d.y<h2){vec3 mc=mix(uHor,uHor*vec3(.3,.4,.34),.6);c=mix(mc,uHor,smoothstep(h2,0.,d.y)*.4);}
+gl_FragColor=vec4(c,1.);}`;
+    // ---------------------------------------------------------------- t176 새 하늘: 빛나는 구름 두 겹 · 별 · 은하수 · 부서진 큰 달 · 오로라 · 먼 산 세 겹
+    const SKYFS3 = `precision highp float;varying vec2 vQ;uniform mat4 uInv;uniform vec3 uSun,uHor,uTop,uMn;uniform vec4 uSk;uniform float uT;
+float hs(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+vec2(1.,1.)),f.x),f.y);}
+float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*n2(p);p=mat2(1.6,1.2,-1.2,1.6)*p+vec2(1.7,9.2);a*=.5;}return s;}
+float f3(vec2 p){return .5*n2(p)+.25*n2(p*2.1+3.)+.125*n2(p*4.3+7.)+.06;}
+void main(){vec4 a=uInv*vec4(vQ,-1.,1.);vec4 b=uInv*vec4(vQ,1.,1.);vec3 d=normalize(b.xyz/b.w-a.xyz/a.w);if(d.y<-.06){gl_FragColor=vec4(uHor,1.);return;}
+float nt=uSk.x,cv=uSk.y,y=max(d.y,0.);vec3 c=mix(uHor,uTop,pow(smoothstep(0.,.72,y),.62));c=mix(c,uHor*1.12,exp(-y*16.)*.6);
+float s=max(dot(d,uSun),0.),dy=1.-nt;vec3 wm=vec3(1.,.74,.46);c+=wm*(pow(s,4.)*.16+pow(s,22.)*.32+pow(s,160.)*.5)*dy*(1.-cv*.75);if(s>.9986&&cv<.75)c=mix(c,vec3(1.,.97,.86),dy);
+if(nt>.05&&cv<.98){float st=nt*(1.-cv);vec3 q=d*70.;vec3 iq=floor(q);float h=hs(iq.xy+iq.z*17.3);if(h>.965){vec3 fq=fract(q)-.5;float r=dot(fq,fq);c+=mix(vec3(.75,.85,1.),vec3(1.,.85,.65),hs(iq.zx))*smoothstep(.12,.0,r)*(.45+.55*sin(uT*(1.+h*3.)+h*900.))*st*1.3;}
+float bd=dot(d,normalize(vec3(.6,.35,-.5)));float mw=exp(-bd*bd*14.);if(mw>.03){float mf=fb(d.xz*3.+d.y*2.);c+=(vec3(.34,.3,.62)*mf*mf*1.5+vec3(.4,.3,.35)*pow(mf,5.)*3.)*mw*st;}}
+{vec3 mx=normalize(cross(vec3(0.,1.,0.),uMn)),my=cross(uMn,mx);float md=dot(d,uMn);if(md>.9){vec2 p=vec2(dot(d,mx),dot(d,my))/.135;float vis=mix(.28,1.,nt)*(1.-cv*.85);
+float r=length(p);c+=vec3(.42,.46,.7)*exp(-max(r-1.,0.)*3.2)*.42*nt*vis;
+float ck=p.x*.8+p.y*.35-.28+.1*sin(p.y*7.)+.05*sin(p.y*17.);vec2 pp=ck>0.?p-vec2(.15,.06):p;float rr=length(pp);float gp=ck>0.?ck-.13:-ck;
+if(rr<1.&&gp>0.){float z=sqrt(1.-rr*rr);vec2 mu=pp/(1.+z)*3.;float cr=fb(mu*1.6+4.),pit=n2(mu*6.);float li=clamp(dot(vec3(pp,z),normalize(vec3(-.55,.45,.7))),0.,1.);vec3 mc=mix(vec3(.5,.52,.62),vec3(.97,.95,.88),smoothstep(.3,.62,cr))*(.8+.32*pit)*(.2+1.12*li);if(gp<.07)mc=mix(vec3(1.,.62,.3),mc,gp/.07*.8+.2);c=mix(c,mix(c*.6+mc*.55,mc,nt),vis);}
+else{vec2 gq=p*7.;vec2 ig=floor(gq);float hh=hs(ig+5.);float el=abs(p.x*.35+p.y*.9);if(hh>.62&&r<2.1&&el<.5*(2.2-r)){vec2 fg=fract(gq)-.5;float sz=.12+.25*hs(ig);if(abs(fg.x)+abs(fg.y*1.3)<sz)c=mix(c,vec3(.8,.78,.76)*(.55+.5*fg.y+.3),vis*(1.-r/2.3));}}}}
+if(uSk.w>.01&&y>.05){float an=atan(d.x,d.z);float w1=n2(vec2(an*3.+uT*.05,uT*.03))*.16;float yy=y-.2-w1;float cu=exp(-yy*yy*90.)+step(0.,yy)*exp(-yy*7.)*.6;float ry=.45+.55*n2(vec2(an*42.+w1*30.,uT*.25));c+=mix(vec3(.1,.95,.55),vec3(.55,.3,.95),clamp(yy*3.2,0.,1.))*cu*ry*uSk.w*nt*(1.-cv)*.55;}
+if(y>0.){vec2 uv=d.xz/(y+.13);vec2 u1=uv*1.05+uT*vec2(.010,.004);float th=mix(.53+.07*nt,.24,cv);float f=fb(u1);float cl=smoothstep(th,th+.2,f)*smoothstep(0.,.13,y);if(cl>.004){float f2=f3(u1+normalize(uSun.xz+.001)*.2);float lit=clamp((f*.95-f2)*3.+.5,0.,1.);
+vec3 sh=mix(uTop,uHor,.45)*mix(.86,.5,cv),hi=mix(vec3(1.02,.99,.95)*(.45+.6*max(uHor.r,uHor.g)),uHor*1.15+wm*.12,.35)*mix(1.,.62,cv);hi=mix(hi,vec3(.36,.4,.58),nt*.8);sh=mix(sh,vec3(.07,.08,.16),nt*.7);vec3 cc=mix(sh,hi,lit);cc+=wm*pow(s,6.)*.55*dy*(1.-cl*.55)*(1.-cv*.7);cc+=vec3(.6,.65,.9)*uSk.z*(.3+.7*lit);c=mix(c,cc,cl*.93);}
+float ci=smoothstep(.5,.85,f3(uv*vec2(.5,2.2)+uT*vec2(.02,.0)+9.))*smoothstep(.1,.4,y)*(1.-cv);c=mix(c,c*.55+uHor*.6,ci*.3*dy);}
+vec2 dr=normalize(d.xz+vec2(.0001));vec3 hz=uHor*mix(1.,.8,cv);
+float r1=max(0.,1.-abs(2.*f3(dr*2.7+vec2(11.,4.))*1.07-1.));float h1=.03+.2*pow(r1,2.)*smoothstep(.25,.75,n2(dr*1.4+vec2(3.,8.)))+.035*r1*n2(dr*11.)+.014*n2(dr*37.);
+if(d.y<h1){float k=d.y/h1;vec3 mc=mix(hz,mix(uTop,hz,.35)*.7,.62);float rd=f3(vec2(dr.x*13.+dr.y*9.,d.y*26.));mc*=.82+.42*rd;float sn=smoothstep(.11,.16,d.y+.05*(rd-.5));mc=mix(mc,mix(hz,vec3(1.),.45*(1.-nt*.9))*(.72+.4*rd),sn*.72);c=mix(mc,hz,exp(-k*3.2)*.75);}
+float h2=.016+.085*f3(dr*6.2+vec2(2.,17.))+.008*n2(dr*70.);if(d.y<h2){vec3 mc=mix(hz,hz*vec3(.36,.46,.46),.66)*(.88+.24*n2(vec2(dr.x*60.+dr.y*40.,d.y*160.)));c=mix(mc,hz,exp(-d.y/h2*2.6)*.6);}
+float h3=.004+.028*f3(dr*15.+vec2(7.,1.))+.013*pow(n2(dr*190.),2.);if(d.y<h3){c=mix(hz*vec3(.3,.38,.36),hz,.32);}
 gl_FragColor=vec4(c,1.);}`;
     const SKYVS = `attribute vec2 aQ;varying vec2 vQ;void main(){vQ=aQ;gl_Position=vec4(aQ,.9999,1.);}`;
     const SKYFS = `precision highp float;varying vec2 vQ;uniform mat4 uInv;uniform vec3 uSun,uHor,uTop;
@@ -425,6 +463,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
         for (let k = 0; k < 3; k++) { const a = la + k * 2.1 + dr(); sgSeg(m, [x, y + 0.4 * s, z], [x + Math.cos(a) * 1.3 * s, y - 0.3, z + Math.sin(a) * 1.3 * s], 0.3 * s, 0.1 * s, trunk, 4); }   // 뿌리
         for (let l = 0; l < 4; l++) { const t = (3 + l * 2.6) / 13, w = (4.2 - l) * s * (0.95 + dr() * 0.1), yy = y + (3 + l * 2.6) * s, cx = x + lx * t, cz = z + lz * t;
             sgCone(m, dr, cx, yy, cz, w, 3.4 * s, c2[l & 1], c2[(l + 1) & 1], n, 0.24, 0, 0.45 * s);
+            if (det > 3) for (let q = 0; q < 26; q++) { const a = dr() * 6.283, h9 = dr(), rr = w * (1 - h9 * 0.8) * (0.96 + dr() * 0.12), px = cx + Math.cos(a) * rr, pz = cz + Math.sin(a) * rr, py = yy + h9 * 2.7 * s - 0.3 * s, L9 = (0.5 + dr() * 0.45) * s, b9 = a + 1.571; m.tri([px - Math.cos(b9) * 0.2 * s, py + 0.16 * s, pz - Math.sin(b9) * 0.2 * s], [px + Math.cos(b9) * 0.2 * s, py + 0.16 * s, pz + Math.sin(b9) * 0.2 * s], [px + Math.cos(a) * L9, py - 0.5 * L9, pz + Math.sin(a) * L9], sgSh(c2[q & 1], 0.85 + dr() * 0.35)); }   /* t176 바늘잎 가지 끝 */
             if (snow) sgCone(m, dr, cx, yy + 1.5 * s, cz, w * 0.58, 1.95 * s, snow, sgSh(snow, 0.92), n, 0.2, 0, 0.2 * s); }
         sgCone(m, dr, x + lx, y + 12.2 * s, z + lz, 1.1 * s, 2.2 * s, c2[1], c2[0], 6, 0.15); }
     // 활엽수: 뿌리 퍼짐 + 굵은 줄기 + 가지 3~4 + 둥근 잎 덩어리 · bare: 잎 없는 죽은 나무
@@ -433,6 +472,9 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
         sgSeg(m, [x, y - 0.5, z], top, 0.75 * s, 0.4 * s, bark, 5); for (let k = 0; k < 2; k++) { const a = a0 + k * 3.1; sgSeg(m, [x, y + 0.8 * s, z], [x + Math.cos(a) * 1.4 * s, y - 0.3, z + Math.sin(a) * 1.4 * s], 0.32 * s, 0.1 * s, bark, 3); }
         for (let k = 0; k < 3; k++) { const a = a0 + 0.8 + k * 2.1 + (dr() - 0.5) * 0.5, h0 = (3.2 + k * 0.7) * s, b = [x + (top[0] - x) * h0 / (5.2 * s), y + h0, z + (top[2] - z) * h0 / (5.2 * s)], L2 = (2.0 + dr() * 0.8) * s; sgSeg(m, b, [b[0] + Math.cos(a) * L2, b[1] + (1.0 + dr()) * s, b[2] + Math.sin(a) * L2], 0.24 * s, 0.03, bark, 4); }
         sgSeg(m, top, [top[0] + 0.2 * s, top[1] + 0.9 * s, top[2]], 0.4 * s, 0.02, bark, 4); }
+    // t176 잎 조각: 덩어리 겉면에 작은 잎 삼각형을 흩뿌려 둥근 공 모양을 없앰
+    function sgLeaves(m, dr, cx, cy, cz, rx, ry, rz, n, s, c0, c1) { for (let i = 0; i < n; i++) { const u = dr() * 2 - 1, a = dr() * 6.283, q = Math.sqrt(1 - u * u), nx = q * Math.cos(a), nz = q * Math.sin(a), ny = u * 0.92 + 0.08, k = 0.93 + dr() * 0.2, px = cx + nx * rx * k, py = cy + ny * ry * k, pz = cz + nz * rz * k, w = (0.42 + dr() * 0.4) * s, b = dr() * 6.283, tx = Math.cos(b), tz = Math.sin(b);
+        const c = sgSh(sgMix(c0, c1, dr()), (0.76 + 0.34 * (ny * 0.5 + 0.5)) * (0.9 + dr() * 0.24)); m.tri([px - tx * w * 0.5, py + 0.1 * s, pz - tz * w * 0.5], [px + tx * w * 0.5, py - 0.05 * s, pz + tz * w * 0.5], [px + nx * w * 0.9 + (dr() - 0.5) * w * 0.5, py + (ny * 0.6 - 0.45) * w, pz + nz * w * 0.9 + (dr() - 0.5) * w * 0.5], c); } }
     function sgDecid(m, dr, x, y, z, s, bark, c0, c1, det, bare) { if (bare) return sgDead(m, dr, x, y, z, s, bark); const top = [x + (dr() - 0.5) * 0.6 * s, y + 5 * s, z + (dr() - 0.5) * 0.6 * s], a0 = dr() * 6.283;
         sgSeg(m, [x, y - 0.5, z], top, 0.8 * s, 0.52 * s, bark, 7); for (let k = 0; k < 4; k++) { const a = a0 + k * 1.57 + dr() * 0.5; sgSeg(m, [x + Math.cos(a) * 0.3 * s, y + 0.9 * s, z + Math.sin(a) * 0.3 * s], [x + Math.cos(a) * 1.4 * s, y - 0.3, z + Math.sin(a) * 1.4 * s], 0.34 * s, 0.12 * s, bark, 4); }
         const nb = bare ? 4 : 3 + (det > 3 ? 1 : 0), ends = [];
@@ -443,7 +485,8 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
         if (bare) return;
         const leafCol = (b) => (yy, i, k) => sgSh(i <= 1 ? sgMix(b, [1, 1, 0.8], 0.12) : b, i <= 1 ? 1.12 : i >= 3 ? 0.74 : 0.92 + ((k + i) % 3) * 0.05);
         sgBlob(m, dr, top[0], top[1] + 2.9 * s, top[2], 3.0 * s, 2.3 * s, 3.0 * s, { nr: 5, ns: 9, j: 0.18, yaw: a0, col: leafCol(c0) });
-        ends.forEach((e, i) => sgBlob(m, dr, e[0], e[1] + 0.5 * s, e[2], (1.7 + dr() * 0.5) * s, (1.3 + dr() * 0.4) * s, (1.7 + dr() * 0.5) * s, { nr: 4, ns: 7, j: 0.22, yaw: dr() * 6, col: leafCol(i & 1 ? c1 : sgMix(c0, c1, 0.5)) })); }
+        ends.forEach((e, i) => sgBlob(m, dr, e[0], e[1] + 0.5 * s, e[2], (1.7 + dr() * 0.5) * s, (1.3 + dr() * 0.4) * s, (1.7 + dr() * 0.5) * s, { nr: 4, ns: 7, j: 0.22, yaw: dr() * 6, col: leafCol(i & 1 ? c1 : sgMix(c0, c1, 0.5)) }));
+        if (det > 3) { sgLeaves(m, dr, top[0], top[1] + 2.9 * s, top[2], 3.0 * s, 2.3 * s, 3.0 * s, 170, s, c0, c1); ends.forEach((e) => sgLeaves(m, dr, e[0], e[1] + 0.5 * s, e[2], 1.95 * s, 1.5 * s, 1.95 * s, 62, s, c0, c1)); } }
     // 바위: 기운 큰 덩어리 + 옆 덩어리 + 위 판돌(이끼) + 자갈
     function sgRock(m, dr, x, y, z, s, c1, c2, moss, det) { const rk = (b, mc) => (yy, i, k) => i === 0 && mc ? sgMix(b, mc, 0.55 + ((k & 1) * 0.15)) : sgSh(b, i <= 1 ? 1.12 : i >= 3 ? 0.78 : 0.9 + ((k * 7 + i) % 3) * 0.06), ya = dr() * 6.283;
         sgBlob(m, dr, x, y + 0.55 * s, z, 2.15 * s, 1.75 * s, 1.75 * s, { yaw: ya, tilt: (dr() - 0.5) * 0.35, nr: 5, ns: 8, j: 0.22, col: rk(c1, moss) });
@@ -537,7 +580,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 const n = V.norm(V.cross(V.sub(tr[1], tr[0]), V.sub(tr[2], tr[0]))), ny = Math.abs(n[1]), hm = (tr[0][1] + tr[1][1] + tr[2][1]) / 3;
                 let cc = ny < 0.7 ? (hm > 30 ? COL.cliff : COL.rock2) : hm < WATER_Y + 0.6 ? hex("#8a7a5a") : pathMask(mx, mz) ? (RR.night ? hex("#5a5560") : COL.dirt) : flowerMask(mx, mz) > 0.5 ? (rh(mx, mz, 1) > 0.5 ? RR.g[1] : RR.alt) : RR.g[Math.floor(rh(mx, mz, 2) * 3)];
                 if (quality === 2 && ny >= 0.7 && hm >= WATER_Y + 0.6 && !pathMask(mx, mz)) { const gt = { 2: [1.45, 1.05, 0.6], 3: [1.75, 1.35, 0.55], 4: [0.55, 0.6, 0.8], 5: [1.6, 1.45, 1.9], 6: [0.85, 0.9, 0.6], 7: [1.7, 1.4, 0.8], 8: [0.6, 0.45, 0.4] }[RR.tint] || [1, 1, 1], k2 = 0.9 + rh(mx, mz, 2) * 0.2; cc = V.lerp(cc, [0.3 * gt[0] * k2, 0.43 * gt[1] * k2, 0.18 * gt[2] * k2], 0.75); }   // 새 그래픽: 땅 색을 풀빛에 맞춤
-                m.tri(tr[0], tr[1], tr[2], cc);
+                m.tri(tr[0], tr[1], tr[2], cc, 6);
             }
         }
         // 바다 (지역 칸 밖)
@@ -584,11 +627,11 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
         // 채집물 (광석 · 약초 · 보물 상자) — 게임 쪽에서 그리고 지운다
         for (let k = 0; k < 2; k++) { const x = x0 + rnd() * CH, z = z0 + rnd() * CH, r = rnd(); if (bad(x, z)) continue; const kind = r < 0.4 ? "ore" : r < 0.85 ? "herb" : rnd() < 0.5 ? "chest" : null; if (kind) { const RL = REGIONS[rg] && REGIONS[rg].lv ? REGIONS[rg].lv[0] : 1, tier = Math.min(6, 1 + Math.floor(RL / 10) + (rnd() < 0.15 ? 1 : 0)); nodes.push({ id: cx + "," + cz + "," + k, kind, x, z, y: heightAt(x, z), dc: 8 + rg * 3 + Math.floor(rnd() * 5), tier, rot: rnd() * 6.28 }); } }   // tier: 지역 레벨별 광석 · 약초 종류
         // 풀 · 꽃 인스턴스 (위치 xyz · 크기 · 풀빛 · 꽃빛 · 회전)
-        const nG = quality === 2 ? 14000 : quality ? 3900 : 320;   /* 2 = 새 그래픽(시험) */   // 높음: 풀 · 꽃 3배
+        const nG = quality === 2 ? 8500 : quality ? 3900 : 320;   /* 2 = 새 그래픽(시험) */   // 높음: 풀 · 꽃 3배
         for (let k = 0; k < nG; k++) {
             const x = x0 + rnd() * CH, z = z0 + rnd() * CH; if (pathMask(x, z) && rnd() < 0.85) continue; if (roadNet(x, z, RN_HW + 0.4)) continue; if (nearTown(x, z) && rnd() < 0.8) continue; if (seaF(x, z) > -10 || inBox(HOUSES, x, z) || inBox(SCOL, x, z) || inBox(FCOL, x, z) || inBox(CKNG, x, z)) continue; if (inRiver(x, z) || liquidAt(x, z)) continue; const rgz = srcOf(x, z); if ((rgz === 4 && rnd() < 0.85) || (rgz === 6 && rnd() < 0.95) || (rgz === 7 && rnd() < 0.7)) continue;
             const RR = REGIONS[regionOf(z, x)], y = heightAt(x, z), fm = flowerMask(x, z), flower = rnd() < 0.05 + fm * RR.flowerRate;
-            if (flower && quality === 2 && rnd() < 0.75) continue;   /* 새 그래픽: 꽃은 드문드문 */
+            if (flower && quality === 2 && rnd() < 0.62) continue;   /* 새 그래픽: 꽃은 드문드문 */
             const wheat = RR.tint === 3 && !flower, s = flower ? 0.9 + rnd() * 0.5 : wheat ? 1.3 + rnd() * 0.7 : 0.7 + rnd() * 0.8;
             (flower ? flowers : grass).push(x, y, z, s, flower ? 0 : RR.tint, flower ? RR.fl[rnd() < 0.75 ? 0 : 1] : 0, rnd() * 6.28);
         }
@@ -3152,8 +3195,8 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
             const fail = (t) => { ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H); txt(t, W / 2, H / 2 - 5, P.ink, 10, "center"); return { stop() {}, key() {} }; };
             if (!gl) return fail("이 PC 에서는 3D(WebGL)를 쓸 수 없습니다");
             const INST = gl.getExtension("ANGLE_instanced_arrays");
-            let G, GR, SKY, SKY0, POST, GR2 = null, SKY2 = null; let GFX2 = 0, GFX2S = null;   /* 새 그래픽(시험) */
-            try { G = prog(gl, VS, FS); SKY = SKY0 = prog(gl, SKYVS, SKYFS); POST = prog(gl, PVS, PFS); if (INST) GR = prog(gl, GVS, GFS); try { SKY2 = prog(gl, SKYVS, SKYFS2); if (INST) GR2 = prog(gl, GVS2, GFS); } catch (e2) { console.error(e2); SKY2 = GR2 = null; } } catch (e) { return fail("3D 준비 실패: " + String(e.message || e).slice(0, 40)); }
+            let G, GR, SKY, SKY0, POST, GR2 = null, SKY2 = null, SKY3 = null; let GFX2 = 0, GFX2S = null;   /* 새 그래픽(시험) */
+            try { G = prog(gl, VS, FS); SKY = SKY0 = prog(gl, SKYVS, SKYFS); POST = prog(gl, PVS, PFS); if (INST) GR = prog(gl, GVS, GFS); try { SKY2 = prog(gl, SKYVS, SKYFS2); if (INST) GR2 = prog(gl, GVS2, GFS); } catch (e2) { console.error(e2); SKY2 = GR2 = null; } try { SKY3 = prog(gl, SKYVS, SKYFS3); } catch (e3) { console.error(e3); SKY3 = null; } } catch (e) { return fail("3D 준비 실패: " + String(e.message || e).slice(0, 40)); }
             // 화면 밖 버퍼 (480×270 · 깊이 포함)
             const fbo = gl.createFramebuffer(), ftex = gl.createTexture(), frb = gl.createRenderbuffer();
             gl.bindTexture(gl.TEXTURE_2D, ftex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, RW, RH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -3183,9 +3226,10 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
             //   화면 설정 "풀 적게 (서버컴)" (opts.quality 0) 에서는 전부 꺼짐 · 자동 품질 저하(lowAuto) 때는 거울 물만 꺼짐 (mirror: 2 = 그래도 켬)
             const FX = (window.AE_FX = Object.assign({ fog2: 1, trail: 1, dissolve: 1, boom: 1, toon: 1, mirror: 1, imp: 1, toonN: 3 }, window.AE_FX || {}));
             const fxOn = (k) => !!FX[k] && opts.quality !== 0 && (k !== "mirror" || !lowAuto || FX[k] === 2);
+            const ENV = { snow: 0, wet: 0, cloud: 0, sea: -1, on: 0 }; window._aeEnv = ENV;   /* t176 땅에 쌓인 눈 · 젖은 정도 · 구름 그림자 · 계절(0 봄 ~ 3 겨울, -1 없음) */
             const FXS = { fogS: 0, fogY: null, fogTop: 0, fogBand: 10, mode: 0, wy: 0, dis: [0, 0, 0, 0], mirOn: false };   // 이번 프레임 값
             const fogDist = () => (fp ? 260 : 330) * (WX.cur === "fog" ? 1 - 0.65 * WX.k : WX.cur === "sand" ? 1 - 0.55 * WX.k : WX.cur === "storm" || WX.cur === "snow" ? 1 - 0.35 * WX.k : WX.cur === "rain" || WX.cur === "ash" ? 1 - 0.25 * WX.k : 1);   // 날씨별 안개 거리 (지형 · 풀 · 스킨 · 새 그래픽 공통)
-            const fxU = (U) => { gl.uniform4f(U.uFx, FXS.fogS, FXS.fogTop, FXS.fogBand, t); gl.uniform4f(U.uFx2, fxOn("toon") ? FX.toonN || 3 : 0, FXS.mode, FXS.wy, 0); gl.uniform4f(U.uDis, FXS.dis[0], FXS.dis[1], FXS.dis[2], FXS.dis[3]); if (U.uCut) { if (fp && tpv && pc) gl.uniform4f(U.uCut, pc.p[0], pc.p[1] + 2.2, pc.p[2], 1); else gl.uniform4f(U.uCut, 0, 0, 0, 0); } };   // 셰이더 공통 값 (없는 유니폼은 무시됨)
+            const fxU = (U) => { gl.uniform4f(U.uFx, FXS.fogS, FXS.fogTop, FXS.fogBand, t); gl.uniform4f(U.uFx2, fxOn("toon") ? FX.toonN || 3 : 0, FXS.mode, FXS.wy, 0); gl.uniform4f(U.uDis, FXS.dis[0], FXS.dis[1], FXS.dis[2], FXS.dis[3]); if (U.uEnv) gl.uniform4f(U.uEnv, ENV.snow, ENV.wet, ENV.cloud, ENV.sea); if (U.uCut) { if (fp && tpv && pc) gl.uniform4f(U.uCut, pc.p[0], pc.p[1] + 2.2, pc.p[2], 1); else gl.uniform4f(U.uCut, 0, 0, 0, 0); } };   // 셰이더 공통 값 (없는 유니폼은 무시됨)
             // 반투명 패스: fxTri / fxQuad 로 삼각형을 쌓아 두면 불투명 장면 뒤에 한 번에 그린다 (add = 1 더하기 합성 · 0 알파 합성)
             let FXP = null; try { FXP = prog(gl, FXVS, FXFS); } catch (e3) { console.error(e3); FXP = null; }
             const FXB = [[], []], fxBuf = gl.createBuffer();
@@ -3311,7 +3355,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                     if (G2.mercs.some((m) => m.inParty && m.trait === 4)) mod.crit += 0.05;
                     if (u === player && G2.perm) { mod.pow += G2.perm.wpn || 0; mod.crit += G2.perm.crit || 0; } mod.pow += RMOD("pow"); mod.def += RMOD("def"); mod.crit += RMOD("crit"); mod.hp += Math.round((C.hp + C.hpL * (u.lv - 1)) * RMOD("hp"));   // 종족 특성
                 } else if (u.merc) {
-                    mod.pow += (u.lv - 1) * 0.02; if (u.merc.pers === 0) mod.pow += 0.1; if (u.merc.pers === 1) mod.def += 0.1;
+                    mod.pow += (u.lv - 1) * 0.02; if (u.merc.pers === 0) mod.pow += 0.1; if (u.merc.pers === 1) mod.def += 0.1; if (u.kind === "merc") mod.pow += btier(u.merc) * 0.03;
                 }
                 // 전직 효과
                 const pr = u === player ? G2.promo : -1;
@@ -3571,6 +3615,8 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 let dmg = Math.max(dot ? 1 : 1, Math.round(amt * mul * (crit ? 1.75 : 1)));
                 if (mul === 0) dmg = 0;
                 if (tgt.absorb > 0 && dmg > 0) { const a = Math.min(tgt.absorb, dmg); tgt.absorb -= a; dmg -= a; if (a) floatTxt(tgt.p, "흡수 " + Math.round(a), "#bff6ff", 7); }
+                if (tgt === player && dmg >= tgt.hp && dmg > 0 && mCover(dmg)) dmg = Math.max(0, Math.floor(tgt.hp) - 1);
+                if (dmg > 0 && (tgt.slpT || 0) > t && !dot) { tgt.slpT = 0; delete tgt.st.stun; }   /* 수면은 맞으면 깸 */
                 tgt.hp -= dmg; if (dmg > 0) tgt.flash = 0.12;
                 if (src === pc && dmg > 0 && !dot) pfxPlay(crit || mul >= 2.4 ? "crit" : "spark", [tgt.p[0], tgt.p[1] + 2.4 * ((tgt.F && tgt.F.scale) || 1), tgt.p[2]], { k: crit || mul >= 2.4 ? 1 : 0.7 });
                 if (SOUL() && dmg > 0 && !dot && tgt.hp > 0) {   // 강인도: 쌓이면 경직
@@ -3636,7 +3682,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 if (e === player && has("dragonheart") && t - (G2.dhT || -999) > 300) { G2.dhT = t; e.dead = false; e.hp = e.maxHp * 0.5; explode(e.p, 10, 40 * power(e), e); floatTxt(e.p, "이그니스의 심장!", "#ff8a3a", 12); return; }
                 if (e === pc && e !== player) { pc = player; say("조종하던 용병이 쓰러져 주인공으로 돌아옵니다", P.orange, 2.5); }
                 if (e === player) { pc = player; deadT = 4; G2.deaths++; say("쓰러졌습니다 — 가까운 성소에서 다시 일어납니다", P.red, 3); api.sfx("lose"); return; }
-                if (e.kind === "merc") { e.downT = facLv("temple") ? 15 : 30; floatTxt(e.p, "쓰러짐", "#ff6b81", 9); say(`${e.name} 이(가) 쓰러졌습니다 (사제의 되살리기 · 전투가 끝나면 다시 일어남)`, P.orange, 2.5); return; }
+                if (e.kind === "merc") { if (e.merc.mem) e.merc.mem.dn++; e.downT = facLv("temple") ? 15 : 30; floatTxt(e.p, "쓰러짐", "#ff6b81", 9); say(`${e.name} 이(가) 쓰러졌습니다 (사제의 되살리기 · 전투가 끝나면 다시 일어남)`, P.orange, 2.5); return; }
                 if (e.F && e.F.boss) bossSay(e, 3); slow = e.F && e.F.boss ? 0.28 : 0; sparks(e.p, "#e8e0d0", e.F && e.F.boss ? 40 : 18);   /* t115: F 가 없는 개체(주사위 아군 등)가 쓰러질 때 오류 방지 */ api.sfx("boom"); G2.kills++; tanDrop(e); if (e.team === 1 && e.F && e.F.boss && Math.random() < 0.5) { G2.cores = G2.cores || {}; G2.cores[e.kind] = (G2.cores[e.kind] || 0) + 1; say(`보스 핵 획득: ${e.F.name}의 핵 (대장장이에게 가져가 무기 · 장신구로 연성)`, "#ff9ad8", 4); }
                 if (player.target === e) player.target = null;
                 const xp = Math.round(e.F.xp * (1 + 0.1 * (e.lv - 1)) * (e.lv < player.lv - 4 ? 0.3 : 1) * (e.leader ? 2.5 : 1)); gainXp(xp); if (e.leader) { dropLoot(e); const gb = 8 + e.lv * 3; G2.gold += gb; say(`무리 우두머리 처치! 골드 +${gb} · 경험치 ×2.5 · 전리품 한 번 더`, P.yellow, 3); G2.leaderK = (G2.leaderK || 0) + 1; questEv("leader:*"); } floatTxt([e.p[0], e.p[1] + 4, e.p[2]], `+${xp} 경험치`, "#b58cff", 8);
@@ -3647,7 +3693,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 else dropLoot(e);
                 if (src && has("kingblade") && src.team === 0) for (const a of ents) if (a.team === 0 && !a.dead) a.hp = Math.min(a.maxHp, a.hp + a.maxHp * 0.1);
                 if (e.st.poison && src && src.flags && src.flags.poisonSpread) for (const o of near(e.p, 9, 0)) ADD(o, "poison", 6);
-                codexKill(e); s18Kill(e); tideKill(e); questEv("kill:" + e.kind); if (e.camp && e.camp.fort) questEv("kill:fortfoe");
+                mKill(e); codexKill(e); s18Kill(e); tideKill(e); questEv("kill:" + e.kind); if (e.camp && e.camp.fort) questEv("kill:fortfoe");
                 if (e.kind === "chief") questEv("chief");
                 for (const [bk, mk] of [["leviathan", "seadragon"], ["malakar", "voiddrake"]]) if (e.kind === bk && !G2.mounts.includes(mk)) { G2.mounts.push(mk); say(`탈것 획득: ${MT[mk].name}!`, "#c46aff", 6); }
                 if (false) {   /* 차원 군마는 「조율사의 차원 비룡」으로 합침 */ say("탈것 획득: 공허 균열 차원 군마! (마구간에서 고르기)", "#c46aff", 6); }
@@ -4121,9 +4167,10 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 const m = u.merc, cmd = u === player ? 0 : m.cmd || 0, foes = foesOf(0).filter((e) => e.state !== "idle" && e.state !== "return" && dist2(e, pc) < 45);
                 // 진형 자리 (탱커 앞 · 딜러 옆 · 힐러 뒤)
                 const fy = pc.yaw, f = [Math.sin(fy), Math.cos(fy)], r = [Math.cos(fy), -Math.sin(fy)];
-                const slotOff = u.kind === "soldier" ? (() => { const k = u.slot - 2, ring = 6 + Math.floor(k / 8) * 4, a = Math.PI * (1.12 + 0.76 * (k % 8) / 7) + (k >= 8 ? 0.12 : 0); return [Math.cos(a) * ring, Math.sin(a) * ring]; })() : rt(u) === "knight" ? [0, 5] : rt(u) === "priest" ? [0, -6] : [u.slot & 1 ? 5 : -5, -1];   /* 주사위 아군: 8명씩 뒤쪽 반원 (1인칭 시야를 가리지 않게) */
+                const slotOff = u.kind === "soldier" ? (() => { const k = u.slot - 2, ring = 6 + Math.floor(k / 8) * 4, a = Math.PI * (1.12 + 0.76 * (k % 8) / 7) + (k >= 8 ? 0.12 : 0); return [Math.cos(a) * ring, Math.sin(a) * ring]; })() : u.kind === "merc" && tpv && u !== player ? (rt(u) === "knight" ? [4.2, 3.5] : rt(u) === "priest" ? [-4.8, 1.5] : [4.8, 0.5]) : rt(u) === "knight" ? [0, 5] : rt(u) === "priest" ? [0, -6] : [u.slot & 1 ? 5 : -5, -1];   /* 주사위 아군: 8명씩 뒤쪽 반원 (1인칭 시야를 가리지 않게) */
                 if (cmd === 2 && !u.hold) u.hold = u.p.slice(); if (cmd !== 2) u.hold = null;
                 const home = u.hold ? [u.hold[0], u.hold[2]] : [pc.p[0] + r[0] * slotOff[0] + f[0] * slotOff[1], pc.p[2] + r[1] * slotOff[0] + f[1] * slotOff[1]];
+                if (u.kind === "merc" && !u.hold && !u.p2) { const g = u.merc.goal; if (g && g.k !== "camp") { const dx = g.x - pc.p[0], dz = g.z - pc.p[2], l = Math.hypot(dx, dz) || 1, q = Math.min(8, l); home[0] = pc.p[0] + dx / l * q + r[0] * 2.5; home[1] = pc.p[2] + dz / l * q + r[1] * 2.5; } else if ((u.idleT || 0) > 7) { const a = Math.floor(t / 6) * 2.4 + u.slot; home[0] = pc.p[0] + Math.cos(a) * 6.5; home[1] = pc.p[2] + Math.sin(a) * 6.5; } }
                 let T = null;
                 if (cmd === 1) T = pc.target && !pc.target.dead ? pc.target : null;
                 else if (cmd !== 3) T = (rt(u) === "knight" ? foes.find((e) => e.target && e.target !== u) : null) || (pc.target && !pc.target.dead && pc.target.state !== "idle" ? pc.target : null) || foes.sort((a, b) => dist2(a, u) - dist2(b, u))[0] || null;
@@ -4135,12 +4182,12 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 const gx = goal[0] - u.p[0], gz = goal[1] - u.p[2], gd = Math.hypot(gx, gz);
                 const far = Math.hypot(pc.p[0] - u.p[0], pc.p[2] - u.p[2]);
                 if (far > 70 && !u.hold) { u.p = [pc.p[0] + (Math.random() - 0.5) * 4, 0, pc.p[2] - 3]; u.p[1] = heightAt(u.p[0], u.p[2]); }
-                if (!busy && gd > stop) { const sp = (far > 20 ? 17 : 11) * (mounted() ? 1.4 : 1) * (u.st.chill ? 0.6 : 1); u.p[0] += (gx / gd) * Math.min(sp * dt, gd - stop + 0.01); u.p[2] += (gz / gd) * Math.min(sp * dt, gd - stop + 0.01); u.yaw = Math.atan2(gx, gz); u.walk += dt * sp * 0.75; }
+                if (!busy && gd > stop) { const sp = (far > 20 ? 17 : (u.idleT || 0) > 7 && !T ? 3.6 : 11) * (mounted() ? 1.4 : 1) * (u.st.chill ? 0.6 : 1); u.p[0] += (gx / gd) * Math.min(sp * dt, gd - stop + 0.01); u.p[2] += (gz / gd) * Math.min(sp * dt, gd - stop + 0.01); u.yaw = Math.atan2(gx, gz); u.walk += dt * sp * 0.75; }
                 else if (T) faceTo(u, T.p);
                 // 스킬 고르기
                 if (busy || u.gcd > 0) return;
                 const S = skillsOf(u.cls).filter((s) => s.lv <= u.lv && specOK(u, s) && !(u.aiCd[s.id] > 0) && s.ai !== undefined);
-                const ok = (id) => S.find((s) => s.id === id), use = (id, tg, ap) => { const s = ok(id); if (!s) return false; u.aiCd[s.id] = Math.max(cdOf(u, s), 1.2) * (s.kind === "proj" || s.kind === "melee" ? 1 : 1.3); u.gcd = 1.25; if (s.faithCost) u.faith -= s.faithCost; if (s.kind === "finisher" && u.combo < 1) return false; const ap2 = ap || (tg ? tg.p.slice() : u.p.slice()); faceTo(u, ap2); if (s.cast) u.cast = { s, t: 0, dur: s.cast * 1.1, tgt: tg, ap: ap2 }; else fireSkill(u, s, ap2, tg); return true; };
+                const ok = (id) => S.find((s) => s.id === id), use = (id, tg, ap) => { const s = ok(id); if (!s) return false; u.aiCd[s.id] = Math.max(cdOf(u, s), 1.2) * (s.kind === "proj" || s.kind === "melee" ? 1 : 1.3); u.gcd = 1.25 * (u.merc && u.merc.fat > 85 ? 1.6 : u.merc && u.merc.fat > 60 ? 1.2 : 1); if (s.faithCost) u.faith -= s.faithCost; if (s.kind === "finisher" && u.combo < 1) return false; const ap2 = ap || (tg ? tg.p.slice() : u.p.slice()); faceTo(u, ap2); if (s.cast) u.cast = { s, t: 0, dur: s.cast * 1.1, tgt: tg, ap: ap2 }; else fireSkill(u, s, ap2, tg); return true; };
                 const aiAny = (T, dT) => { const c = S.filter((s) => s.dmg > 0 && (s.kind === "proj" || s.kind === "burst" || s.kind === "chain" || s.kind === "curse" || s.kind === "rain" || s.kind === "pet" || (s.kind === "melee" && dT < (s.reach || 4) + 1) || (s.kind === "nova" && dT < (s.r || 7)))).sort((a, b) => (a.ai || 4) - (b.ai || 4)); for (const s of c) if (use(s.id, T)) return true; return false; };
                 const party = allies(u), hurt = party.filter((a) => a.hp / a.maxHp < 0.6).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
                 if (rt(u) === "priest") {
@@ -4181,6 +4228,168 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                     if (dT < 40 && (use("shot", T) || use("h_rapid", T))) return; aiAny(T, dT);
                 }
             }
+            // ================================================================ t176 용병 마음: 피로 · 친밀도 · 기억 · 스스로 돕기 · 제안 · 대화
+            //   m.bond 친밀도 0~100 · m.fat 피로 0~100 · m.mbag 용병이 가진 물건 · m.mem 함께한 기록 · m.story 들려준 이야기 수 · m.sulk 토라짐(초)
+            const BTIER = ["낯선 사이", "아는 사이", "동료", "친구", "단짝", "맹우"], btier = (m) => Math.min(5, Math.floor((m.bond || 0) / 20));
+            const mPk = (m) => { const h = [...(m.name || "")].reduce((a, c) => a + c.charCodeAt(0), 0); return h % 5 === 0 ? 1 : [0, 3, 2][m.pers] || 0; };   // 0 용감 · 1 과묵 · 2 쾌활 · 3 신중
+            function mInit(m) { if (m.mem) return m; m.bond = m.bond || 10; m.fat = m.fat || 0; m.mbag = { hpot: 2, sleep: 1, cure: 1 }; m.mem = { k: 0, b: 0, dn: 0, sv: 0, d0: dayT, last: "" }; m.story = 0; m.sulk = 0; m.no = 0; m.asked = {}; m.hint = {}; return m; }
+            const mUnit = () => { const u = partyMercs()[0]; if (u) mInit(u.merc); return u || null; };
+            // 말투 4가지: [용감, 과묵, 쾌활, 신중]
+            const ML = {
+                hi: [["불렀소, 대장? 언제든 준비돼 있소!", "오, 대장! 다음 적은 어디 있소?"], ["…듣고 있다.", "말해라."], ["왔구나! 심심하던 참이야!", "헤헤, 나 불렀어?"], ["네, 대장님. 무슨 일이십니까?", "마침 드릴 말씀이 있었습니다."]],
+                sulk: [["흥. 내 말은 듣지도 않으면서 왜 부르시오?"], ["…할 말 없다."], ["몰라. 나 아직 화 안 풀렸거든?"], ["…제 의견은 필요 없으신 줄 알았습니다."]],
+                fine: [["힘이 넘치오! 산이라도 옮기겠소!"], ["문제없다."], ["완전 쌩쌩해! 어디든 가자!"], ["상태는 좋습니다. 계속 가셔도 됩니다."]],
+                tired: [["조금 숨이 차지만… 아직 싸울 수 있소."], ["…다리가 무겁다."], ["으으, 다리가 후들거려. 화로 곁이 그리워."], ["피로가 쌓였습니다. 실수하기 전에 쉬는 편이 좋겠습니다."]],
+                dead: [["팔이 안 올라가오. 분하지만 쉬어야겠소."], ["한계다. 쉬자."], ["더는 못 가… 나 두고 가면 울 거야."], ["지금 상태로 싸우면 둘 다 위험합니다. 쉬어야 합니다."]],
+                region: [["{r}! 이름만 들어도 피가 끓는군!", "{r}에 왔소. 앞은 내가 맡겠소!"], ["{r}. 조심해라.", "…{r}인가. 오랜만이군."], ["우와, {r}이다! 구경 좀 하고 가자!", "{r}! 여기 맛있는 거 있을까?"], ["{r}입니다. 발밑과 하늘을 함께 살피십시오.", "{r}에 들어섰습니다. 물약 수를 확인해 두시지요."]],
+                rain: [["비쯤은 갑옷 씻는 셈 치겠소!"], ["비다. 발소리가 묻힌다."], ["비 온다! 웅덩이 밟아도 돼?"], ["비가 옵니다. 젖은 적에게는 번개가 잘 통합니다."]],
+                storm: [["천둥이라! 하늘도 싸움을 거는군!"], ["벼락 조심해라."], ["꺄악! 방금 번개 봤어? 봤어?"], ["폭풍입니다. 높은 곳은 피하시지요."]],
+                snow: [["눈이군! 땀 식히기 좋겠소!"], ["눈이다. 발자국이 남는다."], ["눈이다, 눈! 눈싸움 한 판 어때?"], ["눈이 쌓입니다. 손끝이 굳지 않게 움직이십시오."]],
+                fog: [["안개 따위에 겁먹지 마시오. 내가 곁에 있소!"], ["…소리로 찾아라."], ["앞이 안 보여. 나 놓고 가지 마!"], ["안개가 짙습니다. 제 곁에서 떨어지지 마십시오."]],
+                night: [["밤이오. 망령들이 기어 나올 시간이군!"], ["밤이다. 불빛을 아껴라."], ["저 달 좀 봐. 부서졌는데도 예쁘다, 그치?"], ["밤에는 망령이 사나워집니다. 무리하지 마십시오."]],
+                dawn: [["해가 떴소! 오늘도 한바탕 해 봅시다!"], ["아침이군."], ["좋은 아침! 배고프다!"], ["날이 밝았습니다. 밤새 무사해 다행입니다."]],
+                town: [["마을이오. 술 한 잔은 괜찮지 않겠소?"], ["…사람이 많군."], ["마을이다! 뭐 맛있는 냄새 안 나?"], ["마을입니다. 장비 손질과 물약 보충을 권합니다."]],
+                aut: [["단풍이 핏빛처럼 붉소. 멋지군!"], ["낙엽이 발소리를 낸다."], ["낙엽 밟는 소리 좋다! 바삭바삭!"], ["가을이군요. 해가 짧아지니 서두르시지요."]],
+                spr: [["꽃이 피었소. 싸움터에도 봄은 오는군!"], ["…꽃잎이다."], ["꽃잎 날린다! 머리에 붙었어, 헤헤."], ["봄입니다. 약초 캐기 좋은 때지요."]],
+                win: [["{r}의 자랑거리가 하나 늘었소!"], ["끝났다."]],
+                idle: [["가만있으니 몸이 근질거리오!", "저 하늘의 섬, 언젠가 올라가 보고 싶소.", "대장, 우리가 쓰러뜨린 적이 벌써 {k}이오!"], ["…바람이 바뀌었다.", "저 톱니 고리, 조금씩 돌고 있다.", "칼을 갈아 두었다."], ["있잖아, 저 하늘 섬에는 누가 살까?", "심심한데 수수께끼 낼까? 아니다, 까먹었어.", "우리 벌써 {k}나 해치웠대! 대단하지?"], ["저 고리는 조율사 시대의 유물이라고 들었습니다.", "지금까지 쓰러뜨린 적은 {k}입니다. 기록해 두고 있습니다.", "쉴 때 쉬는 것도 실력입니다."]],
+                boss: [["큰 놈이군! 이런 싸움을 기다렸소!"], ["강하다. 방심 마라."], ["저, 저거 너무 큰 거 아냐?!"], ["강적입니다. 붉은 예고는 막지 말고 구르십시오."]],
+                bosswin: [["해냈소! 노래로 남을 싸움이었소!"], ["…잘 싸웠다."], ["이겼다! 우리 최고야! 봤지? 봤지?"], ["훌륭했습니다. 다친 곳은 없으십니까?"]],
+                pot: [["대장! 이걸 마시시오!"], ["마셔라."], ["여기 물약! 얼른얼른!"], ["물약입니다. 어서 드십시오!"]],
+                cure: [["독 따위에 지지 마시오! 해독제요!"], ["해독제다."], ["으, 색깔이 이상해! 이거 발라!"], ["상태가 나쁩니다. 해독하겠습니다."]],
+                sleep: [["저놈은 잠깐 재워 두겠소!"], ["하나 재웠다."], ["잘 자~ 수면 가루 투척!"], ["한 마리는 재워 두겠습니다. 눈앞의 적부터!"]],
+                warn: [["굴러!!", "피하시오!"], ["굴러!"], ["위험해, 굴러!"], ["막지 말고 구르십시오!"]],
+                weak: [["저놈, {e}에 약하오!"], ["약점은 {e}."], ["쟤 {e} 엄청 싫어해! 내가 알아!"], ["약점은 {e}입니다. 기억해 두십시오."]],
+                hurt: [["이 정도 상처쯤이야!"], ["…좀 깊다."], ["아야야! 나 좀 봐줘!"], ["제 체력이 낮습니다. 거리를 벌리겠습니다."]],
+                cover: [["대장은 내가 지킨다!!"], ["…물러서!"], ["안 돼! 내 친구 건드리지 마!"], ["제가 막겠습니다. 살아남으십시오!"]],
+                yes: [["좋소! 바로 갑시다!"], ["가자."], ["야호! 이럴 줄 알았어!"], ["감사합니다. 안내하겠습니다."]],
+                no: [["음… 대장 뜻이 그렇다면."], ["그런가."], ["에이, 재미없어."], ["알겠습니다. 다음 기회에."]],
+                no3: [["내 말은 늘 뒷전이군! 됐소!"], ["…이제 말 안 한다."], ["맨날 싫대! 나 삐졌어!"], ["…제 의견이 쓸모없는 모양이군요."]],
+                done: [["보시오, 오길 잘했지 않소!"], ["됐다."], ["내 말 듣길 잘했지?"], ["뜻대로 되었습니다. 믿어 주셔서 감사합니다."]],
+                rest: [["살 것 같소! 역시 불가가 최고요."], ["…따뜻하군."], ["하아, 녹는다 녹아. 고마워, 대장."], ["덕분에 회복했습니다. 물건도 채워 두었습니다."]],
+                gift: [["이걸 나에게? 잘 쓰겠소!"], ["…고맙다."], ["진짜 나 주는 거야? 최고다!"], ["귀한 것을… 소중히 쓰겠습니다."]],
+                gift2: [["하하! 바로 이런 걸 좋아하오! 어찌 알았소?"], ["…좋아하는 거다. 기억하겠다."], ["꺄! 이거 내가 제일 좋아하는 건데!"], ["제가 좋아하는 것을 기억하고 계셨군요."]],
+                tier: [["대장과 싸우는 게 자랑스럽소!"], ["…너라면 등을 맡길 수 있다."], ["우리 이제 진짜 친한 거 맞지?"], ["대장님을 진심으로 신뢰합니다."]],
+                sorry: [["…좋소. 사나이답게 잊겠소."], ["됐다. 지난 일이다."], ["칫… 이번만 봐주는 거야!"], ["저도 지나쳤습니다. 다시 잘해 보시지요."]],
+                locked: [["그 이야기는 조금 더 친해지면 하겠소."], ["…아직은 아니다."], ["그건 비밀! 더 친해지면 말해 줄게."], ["그 이야기는 나중에 드리겠습니다."]] };
+            // 종족별 이야기 3장 (친밀도 20 · 40 · 60)
+            const MSTORY = {
+                melis: ["단풍 마을 남쪽 농가에서 자랐어. 겨울마다 해골이 내려와서, 쟁기보다 칼을 먼저 잡았지.", "형이 하나 있었어. 왕도 경비대에 들어간 뒤 편지가 끊겼지. 그래서 용병이 됐어. 돌아다니다 보면 만날까 해서.", "사실 형 소식을 들었어. 칼 무덤에 형 이름이 새겨진 검이 있더군. 이제는 형 대신 네 곁을 지키려고."],
+                silvari: ["은빛 숲에선 아이가 태어나면 나무를 한 그루 심어. 내 나무는 아직 허리까지밖에 안 와.", "숲을 떠난 건 내가 처음이야. 어른들은 계절이 네 번 돌면 잊힐 거라 했지.", "내 나무가 시들기 시작했대. 돌아갈까 했는데… 여기서 본 것들을 전부 들려주려면 조금 더 걸어야겠어."],
+                brondan: ["서리 산맥에선 첫 망치를 직접 만들어. 내 첫 망치는 세 번 만에 부러졌지.", "스승님 화로를 꺼뜨린 적이 있어. 삼백 년 꺼지지 않던 불이었지. 그날 산을 내려왔어.", "화로의 불씨를 아직 품에 갖고 다녀. 언젠가 부끄럽지 않은 물건을 만들면 돌려놓을 거야."],
+                pukka: ["톱니 언덕에선 다섯 살이면 태엽 쥐를 만들어. 내 건 폭발했지만!", "내가 만든 날개로 친구가 다쳤어. 그 뒤로 설계도를 덮었지.", "그 친구가 편지를 보냈어. 날개를 고쳐서 날았대! 나, 다시 설계도를 폈어. 네 이름도 구석에 적어 놨고."],
+                aeri: ["구름 절벽 아이들은 걷기 전에 떨어지는 법부터 배워. 바람이 받아 주거든.", "내 왼쪽 날개는 폭풍에 꺾인 적이 있어. 높이 날지 못한다고 전령에서 쫓겨났지.", "땅을 걸어 보니 알겠더라. 높이 나는 것보다 함께 걷는 게 더 멀리 가."],
+                naiad: ["거울 호수 밑에는 노래하는 돌이 있어. 어릴 땐 그 소리에 잠들었지.", "호수가 마르던 해에 동생을 업고 강을 거슬러 올랐어. 사흘 동안.", "동생은 지금 물지기가 됐어. 나보고 돌아오래. 근데 있지, 네 발소리도 이제 노래처럼 들려."],
+                kar: ["붉은 황야에선 이름을 싸워서 얻어. 난 열두 번 지고 열세 번째에 얻었지.", "이긴 상대가 내 벗이었어. 그 뒤로 이긴다는 게 뭔지 모르겠더군.", "벗의 무덤에 갔었어. 지키려고 싸운 싸움만 자랑하기로 약속했지. 지금이 그 싸움이야."],
+                mornak: ["가면의 성채에선 두 개의 얼굴을 받아. 하나는 남에게, 하나는 나에게 보이는 얼굴이지.", "내 안쪽 가면엔 금이 가 있어. 지키지 못한 벗이 있었거든. 그걸 숨기려고 멀리 나왔지.", "어젯밤 안쪽 가면을 벗어 봤어. 금 간 자리로 바람이 들더군. 네 앞에서는 하나만 쓰고 있어도 되겠어."],
+                skylla: ["산호 성채에선 파도 소리로 시간을 재. 뭍은 너무 조용해서 처음엔 잠을 못 잤어.", "우리 배는 저주받은 바다에서 가라앉았어. 나 혼자 떠올랐지.", "가라앉은 동료들 이름을 매일 외워. 오늘부터는 그 끝에 네 이름을 살아 있는 벗으로 붙일게."],
+                pelu: ["바람 초원에선 누가 더 빨리 달리는지가 전부야. 난 늘 이등이었어!", "일등은 우리 누나였지. 버섯 숲에서 길을 잃은 뒤로 못 찾았어.", "누나 방울을 찾았어. 누나는 멀리 북쪽에서 잘 산대! 이제 급하게 안 달려. 너랑 속도 맞추는 게 좋아."],
+                ash: ["나는 한 번 죽었어. 별로 무섭진 않더군. 그냥 조용했지.", "살아 있을 때의 기억이 하나도 없어. 주머니에 빵 부스러기만 있었지.", "빵 냄새를 맡고 떠올랐어. 난 빵집을 했더군. 싸움이 끝나면 다시 해 볼까. 첫 빵은 너 줄게."],
+                nib: ["사금 항구에선 태어나자마자 장부를 받아. 첫 줄은 산파 품삯이야.", "동업자가 내 돈을 들고 튀었어. 그래서 사람 말고 금화만 믿기로 했지.", "그 동업자를 만났는데… 병든 딸이 있더라. 빚을 지워 줬어. 장부에 처음으로 '아깝지 않음'이라 적었지."] };
+            const MLIKE = { melis: ["fish"], silvari: ["seed", "herb"], brondan: ["ore"], pukka: ["gear", "ore"], aeri: ["seed"], naiad: ["fish"], kar: ["bone", "fish"], mornak: ["ore"], skylla: ["fish", "coralsh"], pelu: ["herb", "seed"], ash: ["bone"], nib: ["gold"] };
+            const MGIFT = { fish: "물고기", herb: "약초", ore: "광석", seed: "야생 씨앗", bone: "짐승 뼈", gear: "톱니 부품", coralsh: "산호 파편", wood: "나무" };
+            // 용병이 묻는 질문 [질문, 답 A, 답 B, 맞장구 치는 말투(0~3 별 좋아하는 답: 0=A 1=B)]
+            const MASK = [["강한 적 하나와 약한 적 열, 어느 쪽과 싸우고 싶어?", "강한 적 하나", "약한 적 열", [0, 0, 1, 1]], ["금화 자루를 주웠어. 주인을 찾아줄까?", "찾아주자", "우리 여비로 쓰자", [0, 0, 1, 0]], ["산이 좋아, 바다가 좋아?", "산", "바다", [0, 0, 1, 1]], ["싸움이 끝나면 뭘 하고 싶어?", "조용히 살고 싶어", "계속 모험할래", [1, 0, 1, 0]], ["길을 잃으면 어떻게 해?", "지도를 본다", "감으로 간다", [1, 0, 1, 0]], ["내가 위험하면 구하러 올 거야?", "당연하지", "상황을 보고", [0, 0, 0, 0]], ["비 오는 날, 걷는 게 좋아 쉬는 게 좋아?", "걷는 것", "쉬는 것", [0, 0, 0, 1]], ["밤하늘의 부서진 달, 다시 붙을 수 있을까?", "언젠간 붙을 거야", "부서진 채로도 좋아", [0, 1, 0, 1]]];
+            const mLine = (m, k) => { const L = (ML[k] || ML.idle), a = L[mPk(m)] || L[0]; let s = pick(a); for (let i = 0; i < 8 && a.length > 1 && (s === m.lastL || (/\{k\}/.test(s) && m.mem.k < 5)); i++) s = pick(a); m.lastL = s; return mFmt(m, s); };
+            const mFmt = (m, s, e) => s.replace(/\{r\}/g, (REGIONS[regionOf(player.p[2], player.p[0])] || {}).name || "이곳").replace(/\{k\}/g, (m.mem ? m.mem.k : 0) + "마리").replace(/\{e\}/g, e || "");
+            function mSay(u, s, d = 0) { u.sb = { s, t0: t, d: d || Math.max(3, 1.6 + s.length * 0.11) }; MM.last = t; }
+            function mBond(m, v, quiet) { const a = btier(m); m.bond = Math.max(0, Math.min(100, (m.bond || 0) + v)); const b = btier(m), u = mUnit(); if (u && v) floatTxt([u.p[0], u.p[1] + 2.5, u.p[2]], v > 0 ? "♥ 친밀도 +" + v : "♡ 친밀도 " + v, v > 0 ? "#ff9ac8" : "#9a8ab8", 8);
+                if (b !== a && u) { recalc(u, false); if (b > a && !quiet) { say(`${m.name} — 이제 「${BTIER[b]}」 (함께 싸울 때 피해 +${b * 3}%${b >= 4 ? " · 죽을 위기에 한 번 대신 막아 줌" : ""})`, "#ff9ac8", 5); setTimeout(() => { if (u.merc === m && !u.dead) mSay(u, mLine(m, "tier")); }, 1200); api.sfx("win"); } } }
+            const MM = { t: 0, chat: 25, prop: 40, last: 0, card: null, cd: {}, wx: "clear", nt: null, rg: -1, tw: false, still: 0, seen: null, hist: [] };
+            const mCd = (k, s) => { if ((MM.cd[k] || 0) > t) return false; MM.cd[k] = t + s; return true; };
+            const ELK = { fire: "불", water: "물", ice: "얼음", lightning: "번개", earth: "땅", light: "빛", dark: "어둠" };
+            const nearFireK = () => { let b = null, bd = 1e9; for (const k of WM_FIRE) { const L = LM[k]; if (!L) continue; const d = Math.hypot(L.x + 3 - player.p[0], L.z + 3 - player.p[2]) * (G2.disc[k] ? 1 : 1.6); if (d < bd) { bd = d; b = k; } } return b ? { k: b, L: LM[b], d: Math.hypot(LM[b].x - player.p[0], LM[b].z - player.p[2]) } : null; };
+            const mDir = (x, z) => { const a = Math.atan2(x - player.p[0], -(z - player.p[2])); return ["북쪽", "북동쪽", "동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽"][(Math.round(a / 0.7854) + 8) % 8]; };
+            const mPuff = (p, c, n = 16) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, d = 0.6 + Math.random() * 1.1; parts.push({ p: [p[0] + Math.cos(a) * d, p[1] + 0.5 + Math.random() * 3.5, p[2] + Math.sin(a) * d], v: [Math.cos(a) * 0.5, 1.6 + Math.random() * 1.6, Math.sin(a) * 0.5], life: 0.9, max: 0.9, c: hex(c), s: 0.14, g: -0.2, e: 1 }); } };
+            // ---- 제안: 지금 상황을 보고 하고 싶은 일을 고름
+            function mPropose(u, force) { const m = u.merc, pk = mPk(m), P0 = player.p, D = (x, z) => Math.hypot(x - P0[0], z - P0[2]), O = [], T4 = (a, b, c, d) => [a, b, c, d][pk];
+                const fr = nearFireK(); if (fr && m.fat > 55 && fr.d < 900 && fr.d > 14) O.push([m.fat > 80 ? 9 : 4, { k: "rest", x: fr.L.x + 3, z: fr.L.z + 3, r: 9, nm: fr.L.name }, T4("대장, 숨 좀 돌립시다. ", "쉬자. ", "나 힘들어~ 쉬었다 가자! ", "잠시 쉬는 것이 좋겠습니다. ") + `${mDir(fr.L.x, fr.L.z)}에 지맥 화로가 있어${pk === 3 ? "요" : pk === 0 ? "소" : ""}.`]);
+                for (const n of allNodes()) { const d = D(n.x, n.z); if (n.kind === "chest" && d < 130 && d > 8) O.push([5, { k: "go", x: n.x, z: n.z, r: 5, nm: "보물 상자" }, T4("저쪽에서 상자를 보았소! 가 봅시다!", "상자다. " + mDir(n.x, n.z) + ".", "반짝이는 거 봤어! 보물 상자 같아!", mDir(n.x, n.z) + "에 상자가 있습니다. 확인해 보시겠습니까?")]); }
+                for (const cp of camps) { if (!cp.L || !cp.members.length) continue; const lv = Math.max(...cp.members.map((e) => e.lv || 1)), al = cp.members.filter((e) => !e.dead), d = D(cp.L.x, cp.L.z); if (al.length < 2 || d < 40 || d > 320 || lv > player.lv + 2 || lv < player.lv - 6 || al.some((e) => e.F && e.F.boss)) continue;
+                    if (m.fat < 80) O.push([2.5 + (pk === 0 ? 2 : 0), { k: "camp", x: cp.L.x, z: cp.L.z, r: 0, nm: al[0].F.name + " 무리", cp }, T4(`${mDir(cp.L.x, cp.L.z)}에 ${al[0].F.name} 무리가 있소. 혼내 줍시다!`, `${al[0].F.name}, ${al.length}마리. 친다?`, `저기 ${al[0].F.name}들 보여? 우리가 이길 수 있어!`, `${mDir(cp.L.x, cp.L.z)}에 ${al[0].F.name} ${al.length}마리가 있습니다. 지금이면 이길 수 있습니다.`)]); }
+                { const q = qList().find((q9) => q9.tp); if (q && D(q.tp[0], q.tp[2]) > 60) O.push([1.8 + (pk === 3 ? 1.5 : 0), { k: "go", x: q.tp[0], z: q.tp[2], r: 26, nm: "맡은 일" }, T4("맡은 일부터 끝냅시다. 약속은 지켜야 하오!", "일이 남았다. " + mDir(q.tp[0], q.tp[2]) + ".", "참, 우리 부탁받은 거 있잖아! 그거 하러 가자!", "의뢰가 남아 있습니다. " + mDir(q.tp[0], q.tp[2]) + "입니다. 먼저 처리하시지요.")]); }
+                if (!G2.evNode && Math.random() < 0.3) { const a = Math.random() * 6.28, x = P0[0] + Math.cos(a) * 75, z = P0[2] + Math.sin(a) * 75; if (tileAt(x, z) && !seaBlock(x, z) && !inBox(HOUSES, x, z)) O.push([2 + (pk === 2 ? 2 : 0), { k: "dig", x, z, r: 6, nm: "묻힌 물건" }, T4("옛 전우가 이 근처에 뭔가 묻었다 했소. 찾아봅시다!", "여기 뭔가 묻혀 있다. 감이다.", "킁킁… 보물 냄새가 나! 진짜야, 가 보자!", "이 근처에 묻힌 물건이 있다는 소문을 들었습니다. 확인해 볼까요?")]); }
+                if ((G2.bag.fish || 0) > 0 && MM.cd.eat === undefined | (MM.cd.eat || 0) < t) O.push([1.5, { k: "eat", nm: "생선 나눠 먹기" }, T4("출출하오. 생선 하나 나눠 먹읍시다!", "배고프다. 생선 있지?", "꼬르륵… 우리 생선 구워 먹자, 응?", "식사를 하시지요. 생선이 있는 것으로 압니다.")]);
+                { const L9 = MASK.map((q, i) => i).filter((i) => !m.asked[i]); if (L9.length) { const i = pick(L9); O.push([force ? 0.5 : 2.2, { k: "ask", i }, MASK[i][0]]); } }
+                if (!O.length) return false; const tot = O.reduce((a, o) => a + o[0], 0); let r = Math.random() * tot, c = O[0]; for (const o of O) { r -= o[0]; if (r <= 0) { c = o; break; } }
+                const ask = c[1].k === "ask"; MM.card = { m, g: c[1], s: c[2], t0: t, d: 22, a: ask ? MASK[c[1].i][1] : "좋아", b: ask ? MASK[c[1].i][2] : "다음에" }; u.sb = { s: c[2], t0: t, d: 7, card: 1 }; MM.last = t; api.sfx("click"); return true; }
+            function mAnswer(yes) { const C = MM.card; if (!C) return; MM.card = null; const u = mUnit(), m = C.m, g = C.g; if (!u || u.merc !== m) return; api.sfx("click");
+                if (g.k === "ask") { m.asked[g.i] = yes ? 1 : 2; const like = MASK[g.i][3][mPk(m)] === (yes ? 0 : 1); mSay(u, like ? ["하하! 나와 똑같은 생각이오!", "…나도 그렇다.", "나도 나도! 우리 잘 맞는다!", "저와 생각이 같으시군요."][mPk(m)] : ["흠, 그런 생각도 있군. 기억하겠소.", "그런가.", "에~ 나는 반대인데! 그래도 재밌다.", "저와는 다르지만, 이해합니다."][mPk(m)]); mBond(m, like ? 4 : 1); return; }
+                if (!yes) { m.no = (m.no || 0) + 1; if (m.no >= 3) { m.no = 0; m.sulk = 180; mSay(u, mLine(m, "no3")); mBond(m, -3); } else { mSay(u, mLine(m, "no")); if (g.k === "rest" && m.fat > 80) mBond(m, -2); } return; }
+                m.no = 0; if (g.k === "eat") { G2.bag.fish--; MM.cd.eat = t + 600; m.fat = Math.max(0, m.fat - 25); player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.3); u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.3); mSay(u, ["맛있군! 힘이 솟소!", "…나쁘지 않다.", "냠냠! 네가 구운 게 제일 맛있어!", "잘 먹었습니다. 기운이 납니다."][mPk(m)]); mBond(m, 3); api.sfx("heal"); return; }
+                if (g.k === "dig") G2.evNode = { id: "map" + Math.floor(t), kind: "chest", x: g.x, z: g.z, y: heightAt(g.x, g.z), dc: 8 + Math.floor(player.lv / 4), rich: true };
+                m.goal = { k: g.k, x: g.x, z: g.z, r: g.r, nm: g.nm, t: 600 }; u._cp = g.cp || null; G2.evMark = { x: g.x, z: g.z, kind: g.nm, t: 600, merc: 1 }; mSay(u, mLine(m, "yes")); say(`${m.name}의 제안: ${g.nm} (미니맵 분홍 표시)`, "#ff9ac8", 3); }
+            function mGoalEnd(u, ok) { const m = u.merc, g = m.goal; m.goal = null; if (G2.evMark && G2.evMark.merc) G2.evMark = null; if (!ok) return; mSay(u, mLine(m, g.k === "rest" ? "rest" : "done")); mBond(m, g.k === "camp" ? 6 : 4); if (g.k === "camp") { const gd = 20 + player.lv * 6; G2.gold += gd; say(`${m.name}: "몫을 나눕시다." (골드 +${gd})`, P.mint, 3); } m.mem.last = g.nm; }
+            function mRest() { const u = mUnit(); if (!u) return; const m = u.merc; m.fat = 0; m.mbag = { hpot: 2 + (btier(m) >= 3 ? 1 : 0), sleep: 1 + (btier(m) >= 2 ? 1 : 0), cure: 1 }; if (m.sulk > 0) m.sulk = Math.max(0, m.sulk - 120); if (m.goal && m.goal.k === "rest") mGoalEnd(u, true); }
+            function mKill(e) { const u = mUnit(); if (!u || !e.F || e.team !== 1) return; const m = u.merc; m.mem.k++; if (e.F.boss) { m.mem.b++; m.mem.last = e.F.name; setTimeout(() => { if (!u.dead && !u.gone) { mSay(u, mLine(m, "bosswin")); mBond(m, 5); } }, 2500); } else if (m.mem.k % 25 === 0) mBond(m, 2); }
+            function mCover(dmg) { const u = mUnit(); if (!u || u.dead || btier(u.merc) < 4 || dist2(u, player) > 25 || (u.merc.covT || 0) > G2.playT) return false; u.merc.covT = G2.playT + 300; mSay(u, mLine(u.merc, "cover")); u.hp = Math.max(1, u.hp - u.maxHp * 0.4); u.p = [player.p[0] + Math.sin(player.yaw) * 2, player.p[1], player.p[2] + Math.cos(player.yaw) * 2]; ADD(u, "wall", 4); player.absorb = (player.absorb || 0) + player.maxHp * 0.25; u.merc.mem.sv++; mPuff(player.p, "#ff9ac8", 26); floatTxt(player.p, "대신 막음!", "#ff9ac8", 12); return true; }
+            function mercMind(dt) { const u = mUnit(); if (!u || pc !== player) { MM.card = null; return; } const m = u.merc, inC = combatT > 0, mv = Math.hypot(player.p[0] - (MM.px || 0), player.p[2] - (MM.pz || 0)) > 0.02; MM.px = player.p[0]; MM.pz = player.p[2]; MM.still = mv || inC ? 0 : MM.still + dt;
+                if (!u.dead) m.fat = Math.max(0, Math.min(100, m.fat + dt * (inC ? 0.2 : mv ? (mounted() ? 0.004 : 0.022) : -0.05))); if (m.sulk > 0) m.sulk -= dt; u.idleT = MM.still;
+                if (MM.card && t - MM.card.t0 > MM.card.d) MM.card = null; if ((MM.t -= dt) > 0) return; MM.t = 0.4; if (u.dead || deadT > 0) return; const foes = foesOf(0).filter((e) => e.state !== "idle" && e.state !== "return" && dist2(e, player) < 40), B = m.mbag;
+                // 싸움: 가진 물건을 스스로 씀 (토라졌을 때는 물약만)
+                if (foes.length) {
+                    if (player.hp < player.maxHp * 0.38 && B.hpot > 0 && dist2(u, player) < 30 && mCd("pot", 24)) { B.hpot--; player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.38); m.mem.sv++; floatTxt(player.p, `${m.name}의 회복 물약`, "#7ee07a", 9); mPuff(player.p, "#7ee07a"); api.sfx("heal"); mSay(u, mLine(m, "pot")); mBond(m, 1, true); return; }
+                    if ((player.st.poison || player.st.bleed || player.st.curse) && B.cure > 0 && m.sulk <= 0 && mCd("cure", 30)) { B.cure--; for (const k of ["poison", "bleed", "curse", "burn"]) delete player.st[k]; floatTxt(player.p, "해독!", "#9ae0ff", 9); api.sfx("heal"); mSay(u, mLine(m, "cure")); return; }
+                    const wn = foes.find((e) => e.wind > 0.25 && (MOVES[e.mv] || {}).ub && dist2(e, player) < 14); if (wn && mCd("warn", 9)) { mSay(u, mLine(m, "warn"), 1.6); return; }
+                    if (foes.length >= 2 && B.sleep > 0 && m.sulk <= 0) { const T = foes.filter((e) => e !== player.target && !e.F.boss && !e.st.stun && dist2(e, u) < 26).sort((a, b) => b.hp - a.hp)[0]; if (T && mCd("slp", 35)) { B.sleep--; ADD(T, "stun", 6); T.slpT = t + 6; floatTxt(T.p, "수면 zZ", "#c8a8ff", 10); mPuff([T.p[0], T.p[1] + 2, T.p[2]], "#b890ff"); mSay(u, mLine(m, "sleep")); return; } }
+                    const bs = foes.find((e) => e.F.boss); if (bs && mCd("boss" + bs.kind, 240)) { mSay(u, mLine(m, "boss")); return; }
+                    const W9 = foes.find((e) => !m.hint[e.kind] && Object.keys(ELK).some((k) => (e.F.res[k] || 1) >= 1.4)); if (W9 && t - MM.last > 6) { m.hint[W9.kind] = 1; const k = Object.keys(ELK).sort((a, b) => (W9.F.res[b] || 1) - (W9.F.res[a] || 1))[0]; mSay(u, mFmt(m, pick(ML.weak[mPk(m)]), ELK[k]), 4); return; }
+                    if (u.hp < u.maxHp * 0.3 && mCd("hurt", 40)) mSay(u, mLine(m, "hurt")); return; }
+                if (inC) return;
+                // 목표
+                if (m.goal) { const g = m.goal; g.t -= 0.4; const d = Math.hypot(player.p[0] - g.x, player.p[2] - g.z); if (g.k === "camp") { const cp = u._cp; if (!cp) mGoalEnd(u, false); else if (cp.members.length && cp.members.every((e) => e.dead)) mGoalEnd(u, true); } else if (g.k !== "rest" && d < g.r) mGoalEnd(u, true); if (m.goal && g.t <= 0) mGoalEnd(u, false); }
+                // 둘러보고 말하기
+                const rg = regionOf(player.p[2], player.p[0]), nt = nightK > 0.62, tw = NPCS.some((n) => !n.amb && Math.hypot(n.x - player.p[0], n.z - player.p[2]) < 26); let ev = null;
+                if (MM.rg !== rg) { if (MM.rg !== -1) ev = "region"; MM.rg = rg; } if (WX.cur !== MM.wx && WX.k > 0.5) { MM.wx = WX.cur; if (ML[WX.cur]) ev = WX.cur; } if (MM.nt !== nt) { if (MM.nt !== null) ev = nt ? "night" : "dawn"; MM.nt = nt; } if (tw !== MM.tw) { MM.tw = tw; if (tw && mCd("town", 400)) ev = "town"; }
+                if (ev && m.sulk <= 0) { mSay(u, mLine(m, ev)); return; } if (MM.card || (win && win.build)) return;
+                if (m.fat > 88 && mCd("dead", 90)) { mSay(u, mLine(m, "dead")); MM.prop = Math.min(MM.prop, 3); }
+                MM.prop -= 0.4; MM.chat -= 0.4; if (m.sulk > 0) return;
+                if (MM.prop <= 0 && !m.goal && !dgRun && !bgRun && t - MM.last > 6) { MM.prop = 110 + Math.random() * 90; if (mPropose(u)) return; }
+                if (MM.chat <= 0 && t - MM.last > 12) { MM.chat = 45 + Math.random() * 45; const s9 = seasonOf(); mSay(u, mLine(m, m.fat > 60 ? "tired" : Math.random() < 0.2 && ENV.sea >= 0 && (s9 === 2 || s9 === 0) ? (s9 === 2 ? "aut" : "spr") : "idle")); } }
+            // ---- 대화창
+            const mNpc = (m) => { const sk = mercSkin(m), L = Object.assign({}, RLOOK[m.race] || {}, CLOOK[m.cls] || {}, { skin: sk.skin, hair: sk.hair, long: sk.hairStyle === "long" || (RLOOK[m.race] || {}).long, bald: sk.hairStyle === "bald", hood: sk.hood || (CLOOK[m.cls] || {}).hood, eye: sk.eye }); return { id: "merc:" + m.name, name: m.name, col: sk.shirt || CL[m.cls].col, look: L, race: m.race }; };
+            function mTalk(lines, rows) { const u = mUnit(); if (!u) { say("함께 다니는 용병이 없습니다 — 선술집에서 고용할 수 있습니다", P.ink, 2.5); return; } const m = u.merc; if (u.dead) { say(`${m.name}: 쓰러져 있습니다`, P.orange, 2); return; } MM.card = null;
+                const L = lines || [mLine(m, m.sulk > 0 ? "sulk" : m.fat > 88 ? "dead" : m.fat > 60 ? "tired" : "hi")], info = `「${BTIER[btier(m)]}」 친밀도 ${Math.round(m.bond)} · 피로 ${Math.round(m.fat)}% · 가방: 회복 물약 ${m.mbag.hpot} · 수면 가루 ${m.mbag.sleep} · 해독초 ${m.mbag.cure}`;
+                win = null; open("merctalk", m.name, () => ({ text: L.map((s) => `"${s}"`).concat([info]), rows: rows || mRows(u) })); win.npc = mNpc(m); }
+            function mRows(u) { const m = u.merc, pk = mPk(m), back = () => mTalk(); const R = [];
+                if (m.sulk > 0) R.push({ t: "미안해. 네 말을 더 들을게", col: "#ff9ac8", on: () => { m.sulk = 0; mBond(m, 2); mTalk([mLine(m, "sorry")]); } });
+                R.push({ t: "요즘 어때?", on: () => { const M = m.mem, dd = Math.max(0, Math.floor(dayT - M.d0)); mTalk([mLine(m, m.fat > 88 ? "dead" : m.fat > 60 ? "tired" : "fine"), [`함께한 지 ${dd}일, 쓰러뜨린 적이 ${M.k}, 큰 놈이 ${M.b}이오!`, `${dd}일. 적 ${M.k}. 우두머리 ${M.b}.`, `우리 ${dd}일이나 같이 다녔어! 해치운 건 ${M.k}, 보스는 ${M.b}!`, `함께한 지 ${dd}일, 처치 ${M.k}, 우두머리 ${M.b}입니다.`][pk]].concat(M.sv ? [["그리고 내가 대장을 " + M.sv + "번 구했소, 하하!", M.sv + "번 살려 줬다.", "내가 " + M.sv + "번 구해 준 거 잊지 마!", "위험한 순간을 " + M.sv + "번 넘겼습니다."][pk]] : [])); } });
+                { const n = m.story || 0, need = [20, 40, 60][n]; R.push({ t: n >= 3 ? "그 이야기, 다시 들려줘" : `네 이야기를 들려줘 (${n}/3)`, sub: n < 3 && m.bond < need ? `친밀도 ${need} 필요` : "", on: () => { const S9 = MSTORY[m.race] || MSTORY.melis; if (n >= 3) { mTalk(S9.slice(2)); return; } if (m.bond < need) { mTalk([mLine(m, "locked")]); return; } m.story = n + 1; mBond(m, 3); mTalk([S9[n]]); } }); }
+                R.push({ t: "여긴 어떤 것 같아?", on: () => { const R0 = REGIONS[regionOf(player.p[2], player.p[0])], lv = (R0.wild || R0.lv), d = lv[0] - player.lv, nm = R0.name, near = [...new Set(ents.filter((e) => e.team === 1 && !e.dead && !e.hide && dist2(e, player) < 130).map((e) => e.F.name))].slice(0, 3); mTalk([`${nm}. ` + (d > 3 ? ["우리에겐 벅찬 곳이오. 그래도 물러서진 않겠소!", "아직 이르다. 강해져서 오자.", "여기 좀 무서운데… 손잡고 갈래?", "우리 수준보다 위험합니다. 돌아가는 것도 방법입니다."] : ["이 정도면 앞마당이오!", "할 만하다.", "여기 좋다! 느낌이 와!", "지금 실력이면 충분합니다."])[pk], near.length ? [`가까이에 ${near.join(", ")}의 기척이 있소.`, `${near.join(", ")}. 근처다.`, `근처에 ${near.join(", ")} 있는 것 같아!`, `주변에서 ${near.join(", ")}의 흔적을 보았습니다.`][pk] : ["지금은 조용하군.", "조용하다.", "아무도 없네? 심심해!", "당장 위험한 기척은 없습니다."][pk]]); } });
+                R.push({ t: "이제 뭘 하면 좋을까?", sub: "용병이 하고 싶은 일을 제안합니다", on: () => { win = null; if (m.goal) mSay(u, `${m.goal.nm}, ${mDir(m.goal.x, m.goal.z)}!`); else if (!mPropose(u, true)) mSay(u, mLine(m, "idle")); } });
+                R.push({ t: "선물이 있어 →", on: () => mGiftWin(u) });
+                R.push({ t: "직접 말하기 (글로 쓰기)", sub: "PC에 올라마(Ollama)가 켜져 있으면 로컬 AI가 대답합니다", col: "#9ad8ff", on: () => mAskOpen(u) });
+                if (R.length < 7) R.push({ t: `명령 바꾸기 — 지금: ${CMDS[G2.cmd || 0]}`, on: () => { G2.cmd = ((G2.cmd || 0) + 1) % 4; for (const q of G2.mercs) q.cmd = G2.cmd; mTalk([["알겠소!", "알았다.", "응, 알았어!", "그렇게 하겠습니다."][pk]]); } }); void back; return R; }
+            function mGiftWin(u) { const m = u.merc, like = MLIKE[m.race] || [], R = Object.keys(MGIFT).filter((k) => (G2.bag[k] || 0) > 0).map((k) => ({ t: `${MGIFT[k]} 1개 주기 (가진 것 ${G2.bag[k]})`, on: () => { G2.bag[k]--; m.sulk = 0; const L = like.includes(k), day = Math.floor(dayT); m.gd = m.gd === undefined || Math.floor(m.gd) !== day ? day : m.gd + 0.25; const v = Math.max(1, Math.round((L ? 6 : 3) * (1 - (m.gd - day)))); mBond(m, v); mTalk([mLine(m, L ? "gift2" : "gift")]); } }));
+                { const g = 20 + m.lv * 5; R.unshift({ t: `보너스 품삯 ${g} 골드`, dis: G2.gold < g, on: () => { if (G2.gold < g) return; G2.gold -= g; m.morale = Math.min(5, (m.morale || 3) + 1); m.sulk = 0; const L = like.includes("gold"), day = Math.floor(dayT); const again = m.gg === day; m.gg = day; mBond(m, again ? 1 : L ? 6 : 3); mTalk([mLine(m, L ? "gift2" : "gift")]); } }); }
+                R.push({ t: "← 돌아가기", on: () => mTalk() }); mTalk(["선물? 뭔데?"].map((s) => ["선물이라? 기대되는군!", "…선물?", "선물?! 뭐야 뭐야?", "선물이라니, 과분합니다."][mPk(m)] || s), R); }
+            // ---- 글로 말하기: 로컬 AI(Ollama)가 있으면 그쪽, 없으면 정해 둔 대답
+            const OLL = { url: "http://127.0.0.1:11434", model: null, bad: 0 };
+            const oFetch = (p, body, ms) => { const ac = new AbortController(), h = setTimeout(() => ac.abort(), ms); return fetch(OLL.url + p, body ? { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body), signal: ac.signal } : { signal: ac.signal }).then((r) => { if (!r.ok) throw new Error("응답 " + r.status); return r.json(); }).finally(() => clearTimeout(h)); };
+            async function mBrain(m, q) { if (OLL.bad > Date.now()) throw new Error("연결 안 됨"); try { if (!OLL.model) { const L = ((await oFetch("/api/tags", null, 1800)).models || []).map((x) => x.name).filter((n) => !/embed|bge|nomic/i.test(n)); OLL.model = L.find((n) => /gemma/i.test(n)) || L[0]; if (!OLL.model) throw new Error("모델 없음"); } } catch (e) { OLL.bad = Date.now() + 60000; throw e; }
+                const R0 = REGIONS[regionOf(player.p[2], player.p[0])].name, pk = mPk(m), sys = `너는 판타지 게임 「멜리스 대륙」의 용병 ${m.name}이다. 종족 ${RACE[m.race] ? RACE[m.race].name : ""}, 직업 ${CL[m.cls].name}, 성격: ${["용감하고 호탕함. '~소, ~오' 말투", "과묵함. 아주 짧은 반말", "쾌활하고 장난스러움. 친근한 반말", "신중하고 예의 바름. 존댓말"][pk]}. 함께 다니는 사람을 '대장'이라 부른다. 사이: ${BTIER[btier(m)]}. 피로 ${Math.round(m.fat)}%. 지금 곳: ${R0}, 날씨 ${WX.cur}, ${nightK > 0.6 ? "밤" : "낮"}, 계절 ${seaName()}. 네 과거: ${(MSTORY[m.race] || MSTORY.melis).slice(0, Math.max(1, m.story)).join(" ")} 함께 쓰러뜨린 적 ${m.mem.k}. 규칙: 한국어로 1~2문장, 80자 이내로 이 인물로서만 대답한다. 따옴표 · 지문 · 설명을 붙이지 않는다. 모르는 게임 사실은 지어내지 말고 모른다고 한다.`;
+                const r = await oFetch("/api/chat", { model: OLL.model, stream: false, options: { num_predict: 120, temperature: 0.8 }, messages: [{ role: "system", content: sys }].concat(MM.hist.slice(-8), [{ role: "user", content: q }]) }, 45000), s = String((r.message && r.message.content) || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/[\r\n"“”]+/g, " ").trim().slice(0, 160); if (!s) throw new Error("빈 대답"); return s; }
+            function mRule(m, q) { const pk = mPk(m), T4 = (...a) => a[pk], has9 = (r) => r.test(q);
+                if (has9(/미안|잘못했/)) { if (m.sulk > 0) { m.sulk = 0; mBond(m, 2); } return mLine(m, "sorry"); } if (has9(/고마|감사|잘했|최고|멋지|든든/)) { if (mCd("praise", 240)) mBond(m, 2); return T4("하하! 당연한 일을 했을 뿐이오!", "…별것 아니다.", "헤헤, 더 칭찬해 줘!", "과찬이십니다. 기쁘군요."); }
+                if (has9(/안녕|반가|하이|ㅎㅇ/)) return mLine(m, "hi"); if (has9(/피곤|힘들|지쳤|쉬|졸려|괜찮/)) return mLine(m, m.fat > 88 ? "dead" : m.fat > 55 ? "tired" : "fine");
+                if (has9(/고향|가족|옛날|과거|이야기|어디서 왔|누구/)) return (MSTORY[m.race] || MSTORY.melis)[Math.max(0, (m.story || 1) - 1)]; if (has9(/날씨|비|눈|바람|하늘|달/)) return ML[WX.cur] ? mLine(m, WX.cur) : nightK > 0.6 ? mLine(m, "night") : T4("하늘이 맑소. 출정하기 좋은 날이오!", "맑다.", "날씨 최고! 소풍 가고 싶다!", "맑습니다. 멀리까지 잘 보이겠군요.");
+                if (has9(/뭐 ?할|어디 ?갈|어디로|심심|제안|추천/)) { const u = mUnit(); if (u) setTimeout(() => { if (win && win.kind === "merctalk") win = null; mPropose(u, true); }, 1800); return T4("마침 생각해 둔 게 있소!", "생각이 있다.", "나 하고 싶은 거 있어!", "마침 제안드릴 것이 있습니다."); }
+                if (has9(/좋아하|취향|선물/)) { const L = (MLIKE[m.race] || []).map((k) => k === "gold" ? "금화" : MGIFT[k]).join(", "); return T4(`${L}이라면 언제든 환영이오!`, `${L}.`, `나? ${L} 좋아해! 기억해 둬!`, `굳이 꼽자면 ${L}입니다.`); } if (has9(/돈|품삯|골드|월급/)) return T4(`하루 ${m.wage} 골드면 족하오!`, `하루 ${m.wage}.`, `${m.wage} 골드! 더 주면 더 좋고!`, `약속한 하루 ${m.wage} 골드면 됩니다.`);
+                if (has9(/무서|두려/)) return T4("두려움? 적에게나 줘 버리시오!", "두려운 건 나쁜 게 아니다.", "나도 무서워. 근데 둘이면 괜찮아!", "두려움은 조심성의 다른 이름입니다."); if (has9(/약점|보스|몬스터|적/)) return T4("붉은 빛이 보이면 구르시오. 노란빛은 받아치고!", "빨강은 굴러라. 노랑은 쳐내라.", "빨간 거 뜨면 데굴! 노란 건 챙!", "붉은 예고는 구르기, 금색 예고는 패링입니다."); if (has9(/싫|바보|못생|멍청|짜증/)) { if (mCd("bad", 120)) mBond(m, -2); return T4("말이 지나치오, 대장.", "…그런가.", "너무해! 나 상처받았어!", "…못 들은 것으로 하겠습니다."); }
+                return T4("음, 어려운 말이군. 칼로 하는 대화라면 자신 있소만!", "…글쎄.", "으응? 잘 모르겠지만 재밌다!", "제가 답하기 어려운 이야기군요. 다른 것을 물어봐 주시겠습니까?"); }
+            function mAskOpen(u) { const m = u.merc, old = document.getElementById("aeAsk"); if (old) old.remove(); const back = document.activeElement, d = document.createElement("div"), i = document.createElement("input"), b = document.createElement("button"); d.id = "aeAsk"; d.style.cssText = "position:fixed;left:50%;bottom:6%;transform:translateX(-50%);z-index:2147483000;display:flex;gap:8px;padding:10px;background:#1a1428ee;border:2px solid #c8a050;width:min(720px,86vw)"; i.type = "text"; i.maxLength = 120; i.placeholder = `${m.name}에게 하고 싶은 말 (Enter 보내기 · Esc 취소)`; i.style.cssText = "flex:1;font-size:18px;padding:8px 10px;background:#fff8e8;color:#2a1e14;border:0;outline:none"; b.textContent = "말하기"; b.style.cssText = "font-size:16px;padding:8px 14px;background:#c8a050;border:0;cursor:pointer"; d.append(i, b);
+                const end = () => { d.remove(); if (back && back.focus) try { back.focus(); } catch { /* 무시 */ } }, go = () => { const q = i.value.trim(); end(); if (q) mAsk(u, q); }; for (const ev of ["keydown", "keyup", "keypress"]) d.addEventListener(ev, (e) => { e.stopPropagation(); if (ev === "keydown" && !e.isComposing) { if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") end(); } }); b.onclick = go; (document.fullscreenElement || document.body).appendChild(d); setTimeout(() => i.focus(), 30); }
+            function mAsk(u, q) { const m = u.merc, again = (ai) => [{ t: "더 말하기", col: "#9ad8ff", sub: ai, on: () => mAskOpen(u) }, { t: "다른 이야기", on: () => mTalk() }, { t: "그만 가자", on: () => { win = null; } }]; mTalk(["…"], [{ t: "(생각하는 중)", dis: true }]); const w = win, put = (s, ai) => { MM.hist.push({ role: "user", content: q }, { role: "assistant", content: s }); MM.hist = MM.hist.slice(-12); if (win === w) mTalk([s], again(ai)); else if (!u.dead && !u.gone) mSay(u, s); };
+                mBrain(m, q).then((s) => { if (mCd("aitalk", 180)) mBond(m, 1); put(s, `로컬 AI 대답 (${OLL.model})`); }).catch(() => put(mRule(m, q), "로컬 AI에 연결되지 않아 정해 둔 대답을 했습니다")); }
+            const mEnter = () => { if (MM.card) mAnswer(true); else mTalk(); };
+            // ---- 화면: 말풍선 · 제안 카드 · 친밀도와 피로
+            function mUi() { const u = mUnit(); if (!u || !G2) return; const m = u.merc, cut = (s, n) => { const o = []; let c = ""; for (const w of s.split(" ")) { if ((c + " " + w).length > n && c) { o.push(c); c = w; } else c = c ? c + " " + w : w; } if (c) o.push(c); return o; };
+                { const x = 92, y = 62, bt = btier(m); panel(x - 2, y, 32, 22); txt("♥" + bt, x, y + 1, m.sulk > 0 ? "#7a7090" : "#ff9ac8", 6); bar(x, y + 12, 26, 3, m.fat / 100, m.fat > 85 ? "#ff5a5a" : m.fat > 55 ? "#ffb347" : "#7ab8a0"); txt("피로", x, y + 15, "#b8b0d0", 4.5); }
+                const B = u.sb; if (B && t - B.t0 < B.d && !win && !(B.card && MM.card)) { const al = Math.min(1, (t - B.t0) * 6, (B.d - (t - B.t0)) * 3), H9 = ((u._dr && u._dr.h) || 5 * (u.rs || 1)) + 0.7, s = toScreen([u.p[0], u.p[1] + H9, u.p[2]]), L = cut(B.s, 20); ctx.save(); ctx.globalAlpha = Math.max(0, al); ctx.font = `bold ${Math.max(7.5, 6.5 * TSC)}px ${FONT}`; const tw = Math.max(...L.map((q) => ctx.measureText(q).width)) + 14, th = L.length * 10 + 7, on = s && s[0] > 10 && s[0] < W - 10 && s[1] > 30 && s[1] < H - 40, bx = on ? Math.max(4, Math.min(W - tw - 4, s[0] - tw / 2)) : 120, by = on ? Math.max(56, s[1] - th - 6) : 62;
+                    ctx.fillStyle = "#3a2a1a"; ctx.fillRect(bx - 1, by - 1, tw + 2, th + 2); ctx.fillStyle = "#fff4d8"; ctx.fillRect(bx, by, tw, th); const px9 = on ? Math.max(bx + 8, Math.min(bx + tw - 8, s[0])) : bx, py9 = on ? by + th : by + 9; ctx.beginPath(); if (on) { ctx.moveTo(px9 - 4, py9); ctx.lineTo(px9 + 4, py9); ctx.lineTo(px9, py9 + 6); } else { ctx.moveTo(px9, py9 - 4); ctx.lineTo(px9, py9 + 4); ctx.lineTo(px9 - 6, py9); } ctx.fill(); L.forEach((q, i) => txtP(q, bx + 7, by + 4 + i * 10)); ctx.restore(); }
+                const C = MM.card; if (C && !win) { const w = 236, x = W / 2 - w / 2, L = cut(C.s, 30), h = 42 + Math.max(0, L.length - 1) * 9, y = H - 118 - h; ctx.fillStyle = "rgba(20,14,34,.93)"; ctx.fillRect(x, y, w, h); ctx.strokeStyle = "#ff9ac8"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 32, 36); ctx.clip(); drawPortrait(m, x + 3, y + 3, 34); ctx.restore(); txt(m.name + (C.g.k === "ask" ? "의 질문" : "의 제안"), x + 40, y + 3, "#ff9ac8", 6.5, "left", true); L.forEach((q, i) => txt(q, x + 40, y + 14 + i * 9, "#ffffff", 6.5));
+                    const by = y + h - 13; txt("Enter " + C.a, x + 40, by, "#7ee07a", 6.5, "left", true); txt("Backspace " + C.b, x + w - 6, by, "#c8b8d8", 6.5, "right"); ctx.fillStyle = "#ff9ac8"; ctx.fillRect(x + 1, y + h - 2, (w - 2) * Math.max(0, 1 - (t - C.t0) / C.d), 1.5); } }
+            const txtP = (s, x, y) => { ctx.fillStyle = "#2a1e14"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText(s, x, y); };
             const mounted = () => mountOn && !!curMount();   // 탈것은 ag_mount (Y 로 부르기)
 
             // ================================================================ 갱신
@@ -4236,6 +4445,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                         if (!town && cnt < 3 && FOES.wraith && !(typeof flyH === "number" && flyH > 8)) { const a = Math.random() * 6.283, x = p[0] + Math.cos(a) * 26, z = p[2] + Math.sin(a) * 26; if (tileAt(x, z) && !seaBlock(x, z)) { const e = spawnFoe("wraith", x, z, Math.max(1, player.lv), null); e.nightOnly = 1; e.name = "밤의 망령"; e.glowT = [0.75, 0.7, 1.25]; floatTxt([x, e.p[1] + 3, z], "…", "#b8a0ff", 10); } } } } if (Math.floor(dayT) > day0) newDay();
                 G2.prodT = (G2.prodT || 0) + dt; if (G2.prodT >= 60) { G2.prodT = 0; if (G2.fort) produce(1); }
                 if (deadT > 0) { deadT -= dt; if (deadT <= 0) respawn(); return; }
+                mercMind(dt);
                 for (const u of ents) unitTick(u, dt);
                 // 장판
                 for (const z of zones.slice()) {
@@ -4380,6 +4590,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 const B2 = ents.find((e) => e.F && e.F.boss && !e.dead && dist2(e, player) < 400); setTimeout(() => say(`${m.name}: "${B2 ? `${B2.F.name}… 저 근처는 각오하고 가야 해.` : pick([L2, `${nm}… 처음 왔을 땐 길을 잃을 뻔했지.`, "다음엔 어디로 갈 건가? 난 어디든 좋아."])}"`, "#c8e0ff", 5), 1500); }
             let restT = 0, recall = null;
             const WX = { cur: "clear", next: "clear", k: 0, t: 90, flash: 0, bolt: 0 };   // 날씨 (지역마다 다른 날씨 · 3~6분마다 바뀜)
+            const seaName = () => ["봄", "여름", "가을", "겨울"][seasonOf()];
             function weatherTick(dt) {
                 if (!player) return; const Rg = REGIONS[regionOf(player.p[2], player.p[0])] || {}, nm = Rg.name || "";
                 const pool = /서리|눈|빙하|얼음|강철/.test(nm) ? ["clear", "snow", "snow", "fog", "storm"] : /황야|사막|오아시스|붉은|협곡/.test(nm) ? ["clear", "clear", "sand", "sand", "storm"] : /화산|흑요석|용|잿빛/.test(nm) ? ["clear", "ash", "ash", "fog"] : /늪|정글|호수|해안|섬|군도|갈림해/.test(nm) ? ["clear", "rain", "rain", "storm", "fog"] : ["clear", "clear", "rain", "fog", "storm"];
@@ -4405,7 +4616,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 if (S && Math.random() < dt * 6) parts.push({ p: [S.x + (Math.random() - 0.5) * 1.5, heightAt(S.x, S.z) + 0.3, S.z + (Math.random() - 0.5) * 1.5], v: [0, 2 + Math.random() * 2, 0], life: 0.8, max: 0.8, c: hex("#ff3a3a"), s: 0.35, g: 0, e: 1 });
                 const bon = [...Object.keys(G2.cut || {}), "shrine", "village", "lumian", "silver", "cogs", "cloud", "lake", "steel", "fort", "frosttown", "oasis", "isle", "bulwark", "tarkus", "ashtown", "k_torga", "k_post", "k_spa", "k_outpost"].find((k) => LM[k] && Math.hypot(LM[k].x - player.p[0], LM[k].z - player.p[2]) < 16);
                 const still = !keys.w && !keys.a && !keys.s && !keys.d;
-                if (bon && combatT <= 0 && still) { restT += dt; if (restT > 2 && !G2.restedAt) { G2.restedAt = bon; G2.home = bon; G2.flask = flaskMax(); G2.flask2 = flask2Max(); player.hp = player.maxHp; player.res = player.maxRes; for (const cp of camps) if (cp.members.length && cp.members.every((m) => m.dead)) fillCamp(cp); campChat(bon); say(`지맥 화로(${LM[bon].name})에서 쉬었습니다 — 태양핵 이슬병 ${G2.flask}회 · 주변 몬스터가 되살아남`, "#ffb060", 4); api.sfx("heal"); } }
+                if (bon && combatT <= 0 && still) { restT += dt; if (restT > 2 && !G2.restedAt) { G2.restedAt = bon; G2.home = bon; G2.flask = flaskMax(); G2.flask2 = flask2Max(); player.hp = player.maxHp; player.res = player.maxRes; for (const cp of camps) if (cp.members.length && cp.members.every((m) => m.dead)) fillCamp(cp); mRest(); campChat(bon); say(`지맥 화로(${LM[bon].name})에서 쉬었습니다 — 태양핵 이슬병 ${G2.flask}회 · 주변 몬스터가 되살아남`, "#ffb060", 4); api.sfx("heal"); } }
                 else { restT = 0; if (!bon) G2.restedAt = null; }
             }
             // ---------------- 길거리 · 들판을 돌아다니는 사람들 (말 걸 수 없음) · 순찰대 (몬스터와 싸움)
@@ -4711,11 +4922,14 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                         else txt("(파티에 없어 능력치는 파티에 넣으면 보입니다)", x + 118, cy + 48, "#8a80a8", 6);
                         txt(`성격 ${PERS[m.pers][0]} — ${PERS[m.pers][1]}`, x + 118, cy + 74, "#ffd479", 7); txt(`특성 ${TRAITS[m.trait][0]} — ${TRAITS[m.trait][1]}`, x + 118, cy + 86, "#9ad8ff", 7);
                         txt(`사기 ${"♥".repeat(m.morale)}${"♡".repeat(Math.max(0, 5 - m.morale))} · 품삯 하루 ${m.wage} 골드 · 명령: ${CMDS[G2.cmd || 0]}`, x + 118, cy + 98, "#e8c0d0", 7);
+                        { mInit(m); const X = x + 366, bt = btier(m), M = m.mem; txt(`친밀도 「${BTIER[bt]}」 ${Math.round(m.bond)}/100`, X, cy + 8, "#ff9ac8", 7); ctx.fillStyle = "#3a1a30"; ctx.fillRect(X, cy + 19, 120, 5); ctx.fillStyle = "#ff7ab8"; ctx.fillRect(X, cy + 19, 1.2 * m.bond, 5); txt(`피로 ${Math.round(m.fat)}%` + (m.fat > 85 ? " · 많이 지침" : m.fat > 60 ? " · 지침" : ""), X, cy + 27, m.fat > 85 ? "#ff8a8a" : "#e8c890", 7); ctx.fillStyle = "#2a2a20"; ctx.fillRect(X, cy + 38, 120, 5); ctx.fillStyle = m.fat > 85 ? "#ff5a5a" : "#ffb347"; ctx.fillRect(X, cy + 38, 1.2 * m.fat, 5);
+                            txt(`가방: 회복 물약 ${m.mbag.hpot} · 수면 가루 ${m.mbag.sleep} · 해독초 ${m.mbag.cure}`, X, cy + 47, "#9ad8ff", 6); txt(`함께 쓰러뜨린 적 ${M.k} · 우두머리 ${M.b}`, X, cy + 59, "#c8c0e0", 6); txt(`나를 도운 일 ${M.sv} · 쓰러진 일 ${M.dn}`, X, cy + 70, "#c8c0e0", 6); txt(`피해 +${bt * 3}%` + (bt >= 4 ? " · 위기에 대신 막기" : ""), X, cy + 81, "#7ee0a0", 6); if (m.goal) txt("하고 싶은 일: " + m.goal.nm, X, cy + 92, "#ffd479", 6); }
                         const sk = SKILLS.filter((s2) => s2.cls === m.cls && !s2.basic && s2.lv <= m.lv && s2.slot >= 0).slice(0, 8).map((s2) => s2.name);
                         txt("쓰는 기술: " + (sk.join(" · ") || "기본 공격"), x + 14, cy + 112, "#b8b0d0", 6);
                         const btn = (bx, t2, on) => { ctx.fillStyle = "#3a3060"; ctx.fillRect(bx, cy + 124, 110, 14); txt(t2, bx + 55, cy + 127, "#ffffff", 6, "center"); hit(bx, cy + 124, 110, 14, on); };
                         btn(x + 14, m.inParty ? "파티에서 빼기" : "파티에 넣기", () => { if (m.inParty) m.inParty = false; else if (G2.mercs.filter((q) => q.inParty).length < partyCap()) { m.inParty = true; m.assign = null; } else { say("파티가 가득 찼습니다", P.red); return; } syncParty(); });
                         btn(x + 130, "명령 바꾸기 (G)", () => { G2.cmd = ((G2.cmd || 0) + 1) % CMDS.length; });
+                        btn(x + 362, "말 걸기 (Enter)", () => mTalk());
                         btn(x + 246, "내보내기 →", () => open("dismiss", "누구를 내보낼까요?", () => ({ text: ["내보낸 용병은 돌아오지 않습니다"], rows: [{ t: m.name + " 내보내기", on: () => { G2.mercs = G2.mercs.filter((q) => q !== m); syncParty(); win = null; } }] })));
                     });
                 } }));
@@ -5312,7 +5526,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 let built = 0;
                 for (let d = 0; d <= R && built < 2; d++) for (let dz = -d; dz <= d && built < 2; dz++) for (let dx = -d; dx <= d && built < 2; dx++) {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue; const k = (pcx + dx) + "," + (pcz + dz); if (chunks.has(k)) continue;
-                    const ch = buildChunk(gl, pcx + dx, pcz + dz, GFX2 && opts.quality ? 2 : opts.quality);
+                    const ch = buildChunk(gl, pcx + dx, pcz + dz, opts.quality && !window.AE_OLDENV ? 2 : opts.quality);
                     if (INST) for (const nm of ["grass", "flowers"]) { const arr = ch[nm]; if (arr.length) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); ch[nm + "Buf"] = { b, n: arr.length / 7 }; } }
                     chunks.set(k, ch); built++;
                 }
@@ -5336,6 +5550,17 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 const NF = [0.14, 0.15, 0.27], NA = [0.3, 0.32, 0.5], NS = [0.22, 0.24, 0.38];
                 LIT = { sun, fog: V.lerp(V.lerp(fogD, [0.95, 0.62, 0.5], dusk * 0.5), NF, night), amb: V.lerp([0.52, 0.5, 0.62], NA, night), sunC: V.lerp(V.lerp([0.68, 0.6, 0.5], [0.85, 0.5, 0.35], dusk), NS, night), hor: V.lerp(V.lerp(skyH, [0.98, 0.6, 0.45], dusk), [0.14, 0.14, 0.28], night), top: V.lerp(skyT, [0.04, 0.04, 0.12], night), night };
                 { const Wd = WX.cur, k = WX.k; if (Wd !== "clear" && k > 0) { const D = { rain: [0.72, [0.55, 0.58, 0.64]], storm: [0.5, [0.32, 0.34, 0.42]], snow: [0.82, [0.85, 0.88, 0.95]], fog: [0.85, [0.78, 0.8, 0.84]], sand: [0.8, [0.86, 0.66, 0.42]], ash: [0.6, [0.4, 0.32, 0.3]] }[Wd]; const dm = 1 - (1 - D[0]) * k; LIT.amb = V.mul(LIT.amb, dm); LIT.sunC = V.mul(LIT.sunC, dm); LIT.fog = V.lerp(LIT.fog, D[1], k * 0.7); LIT.hor = V.lerp(LIT.hor, D[1], k * 0.6); LIT.top = V.lerp(LIT.top, V.mul(D[1], 0.8), k * 0.6); if (WX.flash > 0) { const f2 = Math.min(1, WX.flash * 3); LIT.amb = V.add(LIT.amb, [f2, f2, f2 * 1.1]); } } }   // 날씨: 어둡게 · 안개 색
+                {   // t176 계절 · 눈 쌓임 · 젖은 땅 · 구름 그림자 · 노을 짙게
+                    const nm = REGIONS[regionOf(pc.p[2], pc.p[0])].name || "", hot = /사막|화산|용의|심연|황야|유황|해협|수정|등대|황혼|산호/.test(nm), cold = /서리|눈|빙하|얼음/.test(nm), q = opts.quality !== 0 && !window.AE_OLDENV, se = seasonOf();
+                    const now = t, dt9 = Math.max(0, Math.min(0.1, now - (ENV.t0 || now))); ENV.t0 = now; ENV.cold = cold; ENV.sea = !q || hot || cold ? -1 : se + sstep(0.85, 1, (dayT / 7) % 1) * (se < 3 ? 1 : 0);
+                    const wantS = !q || hot ? 0 : WX.cur === "snow" ? 0.95 : cold ? 0.55 : se === 3 ? 0.62 : 0, wantW = !q ? 0 : WX.cur === "rain" || WX.cur === "storm" ? 1 : 0;
+                    if (!ENV.on || ENV.rg !== nm) { if (!ENV.on || Math.abs(wantS - ENV.snow) > 0.3) ENV.snow = WX.cur === "snow" && !cold && se !== 3 ? ENV.snow : wantS; ENV.on = 1; ENV.rg = nm; }
+                    ENV.snow += Math.sign(wantS - ENV.snow) * Math.min(Math.abs(wantS - ENV.snow), dt9 * (wantS > ENV.snow ? 0.03 : 0.012)); ENV.wet += Math.sign(wantW - ENV.wet) * Math.min(Math.abs(wantW - ENV.wet), dt9 * (wantW ? 0.12 : 0.025));
+                    ENV.cloud = q ? (1 - LIT.night) * (WX.cur === "clear" ? 0.75 : 0.75 * (1 - WX.k)) : 0;
+                    if (q) { LIT.top = V.lerp(LIT.top, [LIT.top[0] * 0.72, LIT.top[1] * 0.78, LIT.top[2] * 0.95], 0.55 * (1 - LIT.night)); LIT.hor = V.lerp(LIT.hor, [1.02, 0.46, 0.3], dusk * 0.45 * (1 - (WX.cur === "clear" ? 0 : WX.k * 0.7))); LIT.top = V.lerp(LIT.top, [0.34, 0.16, 0.36], dusk * 0.5); }
+                    if (q && /화산|용의|유황/.test(nm)) { LIT.hor = V.lerp(LIT.hor, [0.86, 0.2, 0.12], 0.85); LIT.top = V.lerp(LIT.top, [0.2, 0.035, 0.08], 0.9); LIT.fog = V.lerp(LIT.fog, [0.42, 0.13, 0.11], 0.7); LIT.amb = V.lerp(LIT.amb, [0.6, 0.4, 0.42], 0.6); LIT.sunC = V.lerp(LIT.sunC, [0.62, 0.3, 0.22], 0.6); }   /* 화산: 핏빛 하늘 */
+                    else if (q && /심연|망자|칼 무덤/.test(nm)) { LIT.hor = V.lerp(LIT.hor, [0.42, 0.2, 0.56], 0.7); LIT.top = V.lerp(LIT.top, [0.09, 0.04, 0.2], 0.7); LIT.fog = V.lerp(LIT.fog, [0.26, 0.17, 0.4], 0.6); LIT.amb = V.lerp(LIT.amb, [0.46, 0.42, 0.62], 0.5); }
+                }
                 { const kf = WX.cur === "fog" ? WX.k : 0, kw = WX.cur === "rain" || WX.cur === "storm" || WX.cur === "snow" ? WX.k : 0, gy = heightAt(pc.p[0], pc.p[2]); if (FXS.fogY === null || Math.abs(FXS.fogY - gy) > 40) FXS.fogY = gy; FXS.fogY += (gy - FXS.fogY) * 0.03;   // 높이 안개: 내 발밑 높이를 천천히 따라가는 안개 윗면 (골짜기 · 물가가 짙음) · 안개 날씨엔 두껍고 짙게
                     FXS.fogS = fxOn("fog2") ? 1.0 + 0.4 * kf + 0.2 * kw + 0.2 * night : 0; FXS.fogTop = FXS.fogY + 4 + 9 * kf + 3 * kw; FXS.fogBand = 10 + 6 * kf; }
                 void el;
@@ -5421,7 +5646,37 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                     if (ch._wat) return wy; }
                 return null;
             }
-            function drawSky() { const SKY = GFX2 && SKY2 ? SKY2 : SKY0; gl.depthMask(false); gl.useProgram(SKY.p); if (SKY.U.uT) gl.uniform1f(SKY.U.uT, t); gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); gl.enableVertexAttribArray(SKY.A.aQ); gl.vertexAttribPointer(SKY.A.aQ, 2, gl.FLOAT, false, 0, 0); gl.uniformMatrix4fv(SKY.U.uInv, false, invVP); gl.uniform3fv(SKY.U.uSun, LIT.night > 0.6 ? V.norm([-0.3, 0.6, 0.2]) : LIT.sun); gl.uniform3fv(SKY.U.uHor, LIT.hor); gl.uniform3fv(SKY.U.uTop, LIT.top); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disableVertexAttribArray(SKY.A.aQ); gl.depthMask(true); }
+            const env3 = () => opts.quality !== 0 && !lowAuto && !window.AE_OLDENV;   // t176 새 배경 그래픽
+            // t176 하늘 상징물: 0 폭포가 떨어지는 떠 있는 성 섬 · 1 부서진 조율사의 톱니 고리 · 2 용암 사슬 바위섬
+            const SKOB = {};
+            function skyObj(k) { if (SKOB[k]) return SKOB[k]; const m = new MB(), dr = sgDR(k * 31 + 5, k * 17 + 3, 9), st = hex("#7a7484"), st2 = hex("#5c5668"), gr = hex("#5f8a4a"); m.pf = 0;
+                if (k === 0 || k === 2) { const lava = k === 2, A = lava ? hex("#332a30") : st, B = lava ? hex("#241c22") : st2;
+                    for (const [ox, oy, oz, S] of [[0, 0, 0, 1], [-62, -16, 14, 0.42], [58, 12, -10, 0.34], [30, -34, 26, 0.2]]) {
+                        for (let i = 0; i < 6; i++) { const q = i / 6, r = 40 * S * Math.pow(1 - q, 0.75) * (0.9 + dr() * 0.2); sgBlob(m, dr, ox + (dr() - 0.5) * 8 * S * q, oy - q * 62 * S, oz + (dr() - 0.5) * 8 * S * q, r, 12 * S, r * 0.86, { nr: 5, ns: 11, j: 0.24, yaw: dr() * 6, col: i & 1 ? A : B }); }
+                        sgBlob(m, dr, ox, oy + 6 * S, oz, 41 * S, 6 * S, 35 * S, { nr: 4, ns: 14, j: 0.1, col: lava ? hex("#4a3634") : gr });
+                        for (let q = 0; q < (S > 0.5 ? 16 : 5); q++) { const a = dr() * 6.283, r = (14 + dr() * 20) * S; if (lava) sgObsidian(m, dr, ox + Math.cos(a) * r, oy + 9 * S, oz + Math.sin(a) * r * 0.85, 2.4 * S + 0.8, (12 + dr() * 14) * S + 3, A, B, hex("#ff7a2a"), 1); else (q & 1 ? sgPine : (m2, d2, x2, y2, z2, s2, bk) => sgDecid(m2, d2, x2, y2, z2, s2, bk, hex("#4a7a3a"), hex("#6a9a46"), 3))(m, dr, ox + Math.cos(a) * r, oy + 9 * S, oz + Math.sin(a) * r * 0.85, 0.75 + dr() * 0.4, hex("#5a3a2a"), [hex("#2f5a3a"), hex("#3a6a44")], null, 3); }
+                        if (S > 0.5) { const wl = lava ? hex("#4a3a44") : hex("#d8d0c0"), rf = lava ? hex("#7a2a1a") : hex("#4a6a9a"), gl9 = lava ? hex("#ff8a3a") : hex("#ffd27a"), tw = (x, z, r, h) => { sgSeg(m, [x, 6, z], [x, 6 + h, z], r, r * 0.86, wl, 10); sgSeg(m, [x, 6 + h, z], [x, 7.6 + h, z], r * 1.18, r * 1.18, sgSh(wl, 0.8), 10); sgCone(m, dr, x, 7.6 + h, z, r * 1.3, h * 0.42, rf, sgSh(rf, 0.82), 10, 0.02); for (let w = 0; w < 5; w++) { const a = dr() * 6.283, y = 10 + dr() * (h - 8), q = r * 0.95; m.box(x + Math.cos(a) * q - 0.5, y, z + Math.sin(a) * q - 0.5, x + Math.cos(a) * q + 0.5, y + 1.8, z + Math.sin(a) * q + 0.5, gl9, 3); } };
+                            tw(0, 0, 5.4, 40); tw(-11, 5, 3.4, 26); tw(11, 4, 3.6, 30); tw(-6, -9, 2.8, 33); tw(7, -8, 3, 22); tw(-19, -3, 2.6, 17); tw(19, -3, 2.6, 19); m.box(-15, 6, -4, 15, 17, 7, wl); m.box(-19, 6, 5, 19, 12, 8, sgSh(wl, 0.92)); for (let q = 0; q < 12; q++) m.box(-18.6 + q * 3.2, 12, 5, -17 + q * 3.2, 13.6, 8, wl); }
+                        const wc = lava ? hex("#ff6a1a") : hex("#cfe8ff"); for (const [a, w] of S > 0.3 ? [[0.9, 2.6], [2.6, 1.6]] : [[1.2, 0.8]]) { const x0 = ox + Math.cos(a) * 39 * S, z0 = oz + Math.sin(a) * 34 * S; for (let q = 0; q < 9; q++) { const y0 = oy + 5 * S - q * 9 * S, ww = w * (1 + q * 0.14) * (q > 6 ? 0.6 : 1); for (const [ux, uz] of [[1, 0], [0, 1]]) m.quad([x0 - ux * ww, y0, z0 - uz * ww], [x0 + ux * ww, y0, z0 + uz * ww], [x0 + ux * ww * 1.1, y0 - 9 * S, z0 + uz * ww * 1.1], [x0 - ux * ww * 1.1, y0 - 9 * S, z0 - uz * ww * 1.1], sgSh(wc, 0.8 + (q % 3) * 0.1), lava ? 3 : 0); } }
+                        if (S < 0.5) for (let q = 0; q < 14; q++) { const u = (q + 0.5) / 14, x = ox * (1 - u) * 0.9, z = oz * (1 - u), y = oy * (1 - u) - Math.sin(u * 3.14) * 9; sgSeg(m, [x - ox * 0.028, y, z], [x + ox * 0.028, y, z], 0.9, 0.9, lava ? hex("#c84a1a") : hex("#6a6258"), 4, lava ? 3 : 0); } } }
+                else { const G9 = hex("#b8893a"), G8 = hex("#7a5a34"), N9 = 40, RR = 92; for (let i = 0; i < N9; i++) { const gap = i > 27 && i < 34, a = i / N9 * 6.283, b = (i + 1) / N9 * 6.283, dr2 = gap ? 14 + dr() * 34 : 0, dz = gap ? (dr() - 0.5) * 40 : 0, P9 = (an, r) => [Math.cos(an) * (r + dr2), Math.sin(an) * (r + dr2), dz]; if (gap && dr() < 0.35) continue;
+                        const c = i % 5 === 0 ? sgSh(G9, 0.8) : i % 3 ? G9 : G8; for (const [r0, r1, h] of [[RR, RR + 11, 5], [RR - 9, RR - 5, 3]]) { const p0 = P9(a, r0), p1 = P9(b, r0), q0 = P9(a, r1), q1 = P9(b, r1), z = (p, k9) => [p[0], p[1], p[2] + k9]; m.quad(z(p0, h), z(p1, h), z(q1, h), z(q0, h), c); m.quad(z(p1, -h), z(p0, -h), z(q0, -h), z(q1, -h), c); m.quad(z(q0, h), z(q1, h), z(q1, -h), z(q0, -h), sgSh(c, 1.15)); m.quad(z(p1, h), z(p0, h), z(p0, -h), z(p1, -h), sgSh(c, 0.7)); }
+                        if (i % 2 === 0) { const t0 = P9(a + 0.03, RR + 10), t1 = P9(a + 0.12, RR + 10), u0 = P9(a + 0.045, RR + 21), u1 = P9(a + 0.105, RR + 21), z = (p, k9) => [p[0], p[1], p[2] + k9]; m.quad(z(t0, 4), z(t1, 4), z(u1, 4), z(u0, 4), c); m.quad(z(t1, -4), z(t0, -4), z(u0, -4), z(u1, -4), c); m.quad(z(u0, 4), z(u1, 4), z(u1, -4), z(u0, -4), sgSh(c, 1.2)); m.quad(z(t0, 4), z(u0, 4), z(u0, -4), z(t0, -4), sgSh(c, 0.85)); m.quad(z(t1, 4), z(u1, 4), z(u1, -4), z(t1, -4), sgSh(c, 0.75)); }
+                        if (i % 4 === 1 && !gap) { const p = P9((a + b) / 2, RR - 1); m.box(p[0] - 1.6, p[1] - 1.6, 4, p[0] + 1.6, p[1] + 1.6, 7, hex("#7ae0ff"), 3); m.box(p[0] - 1.6, p[1] - 1.6, -7, p[0] + 1.6, p[1] + 1.6, -4, hex("#7ae0ff"), 3); } }
+                    for (const a of [0.5, 1.75, 3.05]) sgSeg(m, [Math.cos(a) * 14, Math.sin(a) * 14, 0], [Math.cos(a) * 87, Math.sin(a) * 87, 0], 3.4, 2.4, G8, 5); sgBlob(m, dr, 0, 0, 0, 17, 17, 9, { nr: 6, ns: 10, j: 0.05, col: G9 }); m.box(-5, -5, -10, 5, 5, 10, hex("#7ae0ff"), 3); }
+                return (SKOB[k] = m.up(gl)); }
+            let envT0 = 0;
+            function envFx() { if (!opts.quality || dgRun || window.AE_OLDENV) return; const dt = Math.max(0, Math.min(0.1, t - envT0)); envT0 = t; if (paused) return; const p = player.p, rain = WX.cur === "rain" || WX.cur === "storm", nr = (n) => Math.floor(n * dt + Math.random());
+                if (rain && WX.k > 0.3) for (let k = nr(70 * WX.k); k > 0; k--) { const a = Math.random() * 6.283, r = 1.5 + Math.random() * 16, x = p[0] + Math.cos(a) * r, z = p[2] + Math.sin(a) * r; parts.push({ p: [x, heightAt(x, z) + 0.06, z], v: [(Math.random() - 0.5) * 1.6, 1.6 + Math.random(), (Math.random() - 0.5) * 1.6], life: 0.26, max: 0.26, c: [0.72, 0.8, 0.95], s: 0.08, g: 1, e: 0 }); }
+                if (WX.flash > 0.16) { const sd = Math.floor(WX.bolt * 1000), rr = (k) => { const v = Math.sin(sd + k * 91.7) * 43758.5; return v - Math.floor(v); }; let a = fpYaw + Math.PI + (rr(1) - 0.5) * 1.1, x = p[0] + Math.sin(a) * 150, z = p[2] + Math.cos(a) * 150, y = p[1] + 118; for (let k = 0; k < 26 && y > heightAt(x, z); k++) { const nx = x + (rr(k + 5) - 0.5) * 11, nz = z + (rr(k + 40) - 0.5) * 11; for (let q = 0; q < 4; q++) { const u = q / 4; box([x + (nx - x) * u, y - u * 5, z + (nz - z) * u], [1.1, 1.7, 1.1], "#eef2ff", 1); } if (k % 6 === 3) { let bx = nx, bz = nz, by = y - 5; for (let q = 0; q < 9; q++) { bx += (rr(k * 9 + q) - 0.3) * 4; bz += (rr(k * 7 + q) - 0.5) * 4; by -= 2; box([bx, by, bz], [0.6, 2.2, 0.6], "#c8d4ff", 1); } } x = nx; z = nz; y -= 5; } }
+                if (ENV.sea > -0.5 && ENV.sea < 3 && !rain && (ENV.sea < 0.6 || ENV.sea > 1.6)) { const ch = chunks.get(Math.floor(p[0] / CH) + "," + Math.floor(p[2] / CH)), T9 = ch && ch.trees; if (T9 && T9.length) for (let k = nr(9); k > 0; k--) { const i = Math.floor(Math.random() * T9.length / 5) * 5; if (!/^dec/.test(IMPKEYS[T9[i + 4]] || "")) continue; const s9 = T9[i + 3]; parts.push({ p: [T9[i] + (Math.random() - 0.5) * 7 * s9, T9[i + 1] + (5 + Math.random() * 3) * s9, T9[i + 2] + (Math.random() - 0.5) * 7 * s9], v: [1.2 + Math.random(), -0.7, 0.6 + Math.random() * 0.8], life: 5, max: 5, c: ENV.sea < 0.6 ? [1, 0.72, 0.82] : [[0.95, 0.5, 0.18], [0.85, 0.28, 0.14], [0.95, 0.75, 0.25]][k % 3], s: 0.16, g: 0.03, e: 0 }); } }
+                for (let k = nr(11); k > 0; k--) { const N9 = HOUSES.length; if (!N9) break; if (!ENV.hs || t - ENV.ht > 2) { ENV.ht = t; ENV.hs = HOUSES.filter((h) => Math.hypot((h[0] + h[2]) / 2 - p[0], (h[1] + h[3]) / 2 - p[2]) < 95 && h[2] - h[0] > 4 && h[2] - h[0] < 22).slice(0, 14); } const h = ENV.hs[Math.floor(Math.random() * ENV.hs.length)]; if (!h || (Math.floor(h[0] * 7 + h[1] * 3) & 1)) continue; const x = h[0] + (h[2] - h[0]) * 0.3, z = h[1] + (h[3] - h[1]) * 0.35, y = heightAt(x, z) + Math.min(13, 6.5 + Math.min(h[2] - h[0], h[3] - h[1]) * 0.55), g9 = 0.55 + Math.random() * 0.25; parts.push({ p: [x, y, z], v: [0.7 + Math.random() * 0.4, 1.5 + Math.random() * 0.6, 0.3], life: 4.5, max: 4.5, c: V.mul([g9, g9, g9 + 0.04], 0.4 + 0.6 * (1 - LIT.night)), s: 0.75, g: -0.01, e: 0 }); } }
+            function drawSkyObj() { if (!env3() || dgRun && dgRun.dark) return; const rid = regionOf(pc.p[2], pc.p[0]), nm = REGIONS[rid].name || "", hot = /화산|용의|심연|유황|타르쿠스|망자/.test(nm), wk = WX.cur === "clear" ? 0 : WX.k * ({ fog: 1, storm: 0.6, snow: 0.7, sand: 0.8, ash: 0.6, rain: 0.35 }[WX.cur] || 0); if (wk > 0.9) return;
+                gl.uniform1f(G.U.uFogD, 980 * (1 - wk * 0.75)); const list = [[hot ? 2 : 0, rid * 1.7 + 2.75, 560, 175, 1.15], [1, rid * 1.7 + 5.0, 640, 150, 1.0]];
+                for (const [k, a0, D9, h, sc] of list) { const a = a0 + t * 0.0016, x = eyeW[0] + Math.sin(a) * D9, z = eyeW[2] + Math.cos(a) * D9, y = eyeW[1] + h + Math.sin(t * 0.13 + k * 2) * 5, yw = k === 1 ? a + 0.55 : a * 0.5 + t * 0.004, c = Math.cos(yw), s9 = Math.sin(yw), rl = k === 1 ? t * 0.012 : 0, cr = Math.cos(rl), sr = Math.sin(rl);
+                    draw(skyObj(k), new Float32Array([c * cr * sc, sr * sc, -s9 * cr * sc, 0, -c * sr * sc, cr * sc, s9 * sr * sc, 0, s9 * sc, 0, c * sc, 0, x, y, z, 1])); }
+                gl.uniform1f(G.U.uFogD, fogDist()); }
+            function drawSky() { const SKY = env3() && SKY3 ? SKY3 : GFX2 && SKY2 ? SKY2 : SKY0; gl.depthMask(false); gl.useProgram(SKY.p); if (SKY.U.uT) gl.uniform1f(SKY.U.uT, t); gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); gl.enableVertexAttribArray(SKY.A.aQ); gl.vertexAttribPointer(SKY.A.aQ, 2, gl.FLOAT, false, 0, 0); gl.uniformMatrix4fv(SKY.U.uInv, false, invVP); gl.uniform3fv(SKY.U.uSun, LIT.night > 0.6 ? V.norm([-0.3, 0.6, 0.2]) : LIT.sun); gl.uniform3fv(SKY.U.uHor, LIT.hor); gl.uniform3fv(SKY.U.uTop, LIT.top); if (SKY === SKY3) { const cov = { rain: 0.8, storm: 1, snow: 0.7, fog: 0.75, sand: 0.45, ash: 0.85 }[WX.cur] || 0, ma = 2.2 + (dayT % 7) * 0.12; gl.uniform4f(SKY.U.uSk, LIT.night, cov * WX.k, Math.min(1, WX.flash * 3), ENV.cold ? 1 : 0); gl.uniform3fv(SKY.U.uMn, V.norm([Math.sin(ma) * 0.86, 0.46, Math.cos(ma) * 0.86])); gl.uniform3fv(SKY.U.uSun, LIT.sun); } gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disableVertexAttribArray(SKY.A.aQ); gl.depthMask(true); }
             function fxMirrorPass() {   // 거울 물: 수면 기준으로 뒤집은 카메라로 하늘 · 지형 · 건물 · 인물을 절반 해상도 버퍼에 그림 (풀 · 입자 · 장판은 뺌)
                 FXS.mirOn = false; FXS.mode = 0; if (!fxOn("mirror")) return; const wy = fxWaterY(); if (wy === null || eyeW[1] < wy + 0.3) return;
                 const VP0 = VP, inv0 = invVP, eye0 = eyeW, Rf = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * wy, 0, 1]);
@@ -5450,7 +5705,7 @@ vec2 ci=clamp(floor(g),0.,${(IMPN - 2).toFixed(1)});vec2 fr=clamp(g-ci,0.,1.);ve
 if(fr.x>fr.y){c1=vec2(1.,0.);vWt=vec3(1.-fr.x,fr.x-fr.y,fr.y);}else{c1=vec2(0.,1.);vWt=vec3(1.-fr.y,fr.y-fr.x,fr.x);}
 vU0=(ci+q)/N;vU1=(ci+c1+q)/N;vU2=(ci+vec2(1.)+q)/N;}`;
             const IMPFS = `precision highp float;varying vec2 vU0,vU1,vU2;varying vec3 vWt,vW;uniform sampler2D uTex;uniform vec3 uCam,uFog,uK;uniform float uFogD;
-` + FXLIB + `void main(){vec4 a=texture2D(uTex,vU0)*vWt.x+texture2D(uTex,vU1)*vWt.y+texture2D(uTex,vU2)*vWt.z;if(a.a<.45)discard;vec3 L=a.rgb/a.a*uK;
+` + FXLIB + `void main(){vec4 a=texture2D(uTex,vU0)*vWt.x+texture2D(uTex,vU1)*vWt.y+texture2D(uTex,vU2)*vWt.z;if(a.a<.45)discard;vec3 L=fxSea(a.rgb/a.a,vW,1.)*uK*fxCld(vW);if(uEnv.x>.01){float l=dot(a.rgb/a.a,vec3(.33));L=mix(L,vec3(.9,.94,1.)*uK,uEnv.x*.75*smoothstep(.2,.5,l+.25*(fxn(vW*.9)-.5)));}
 float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,uFog,fg),sqrt(clamp(ds/600.,0.,1.)));}`;
             let IMP = null, IMPT = null, IMPQ = null, IMPERR = false;
             const impOn = () => !!(INST && !IMPERR && fxOn("imp"));
@@ -5474,7 +5729,7 @@ float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,u
                     for (let j = 0; j < IMPN; j++) for (let i = 0; i < IMPN; i++) {
                         const u = i / (IMPN - 1) * 2 - 1, v = j / (IMPN - 1) * 2 - 1, x = (u + v) / 2, z = (u - v) / 2, d = V.norm([x, Math.max(0, 1 - Math.abs(x) - Math.abs(z)), z]);
                         VP = impLook(V.add(c, d.map((q) => q * 50)), c); eyeW = V.add(c, d.map((q) => q * 300)); LIT = Object.assign({}, L0, { sun: V.norm([0.4, 0.8, 0.3]), amb: IMPAMB, sunC: IMPSUN }); FXS.mode = 0;
-                        gl.viewport(i * IMPF, j * IMPF, IMPF, IMPF); useG(); gl.uniform1f(G.U.uFogD, 1e7); lastBuf = null; draw(pm, ID);
+                        gl.viewport(i * IMPF, j * IMPF, IMPF, IMPF); useG(); gl.uniform1f(G.U.uFogD, 1e7); gl.uniform4f(G.U.uEnv, 0, 0, 0, -1); lastBuf = null; draw(pm, ID);
                     }
                     gl.deleteBuffer(pm.b); IMPT[k] = tx; VP = VP0; eyeW = eye0; LIT = L0; FXS.mode = md0; lastBuf = null;
                 } catch (e) { console.error("임포스터 찍기 실패", e); IMPERR = true; }
@@ -5511,8 +5766,8 @@ float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,u
                 gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, RW, RH); gl.enable(gl.DEPTH_TEST); gl.clearColor(LIT.fog[0], LIT.fog[1], LIT.fog[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
                 gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, FXS.mirOn ? mtex : mdummy); gl.activeTexture(gl.TEXTURE0);
                 drawSky();
-                useG(); lastBuf = null;
-                { const io = impOn() && IMPT && !IMPERR; IMPST.meshV = 0; IMPST.allV = 0; IMPST.on = 0; frPl(); for (const ch of chunks.values()) { if (!chIn(ch)) continue; draw(ch.mesh, ID); if (ch.treeMesh) IMPST.allV += ch.treeMesh.n; if (ch.treeMesh && !window.AE_NOTREE && !(io && impFar(ch))) { draw(ch.treeMesh, ID); IMPST.meshV += ch.treeMesh.n; } } if (io) impDraw(); }
+                useG(); lastBuf = null; drawSkyObj();
+                { const io = impOn() && IMPT && !IMPERR; IMPST.meshV = 0; IMPST.allV = 0; IMPST.on = 0; frPl(); for (const ch of chunks.values()) { if (!chIn(ch)) continue; draw(ch.mesh, ID); if (ch.treeMesh) IMPST.allV += ch.treeMesh.n; if (ch.treeMesh && !window.AE_NOTREE && !(io && impFar(ch))) { if (env3()) gl.uniform2f(G.U.uSway, WX.cur === "storm" ? 1 + WX.k * 1.6 : 1, t); draw(ch.treeMesh, ID); gl.uniform2f(G.U.uSway, 0, 0); IMPST.meshV += ch.treeMesh.n; } } if (io) impDraw(); }
                 draw(LANDM, ID);
                 if (GFX2S) { draw(GFX2S.house, ID); for (const dm of GFX2S.dummies) drawHuman(dm, dm.rig, dm.sp, null, [1, 1, 1]); }   // 새 그래픽 시험 장면
                 if (Math.hypot(player.p[0] - LM.fort.x, player.p[2] - LM.fort.z) < 500) { if (!fortMesh) { if (fortMesh0) gl.deleteBuffer(fortMesh0.b); fortMesh = fortMesh0 = buildFort(gl, G2.fac); } draw(fortMesh, ID); }
@@ -5638,12 +5893,12 @@ float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,u
                         }   /* 2026-11-28 안개 = 상자 입자 없이 셰이더 거리 안개만 (눈높이에 떠 있는 판 모양 상자가 구조물처럼 보였음) */
                 }
                 for (const p of parts) { const s = p.s * (0.4 + 0.6 * p.life / p.max); draw(cube, modelS([1, 0, 0], [0, 1, 0], [0, 0, -1], p.p, s, s, s), p.c, p.e || 0); }
-                fxBoomDraw();
+                fxBoomDraw(); envFx();
                 if (INST && GR) {
-                    const GRp = GFX2 && GR2 ? GR2 : GR; gl.useProgram(GRp.p); const U = GRp.U, A = GRp.A; gl.uniformMatrix4fv(U.uVP, false, VP); gl.uniform1f(U.uT, t); gl.uniform3fv(U.uPush, player.p); gl.uniform3fv(U.uCam, eyeW); gl.uniform3fv(U.uFog, LIT.fog); gl.uniform3fv(U.uAmb, LIT.amb); gl.uniform3fv(U.uSunC, LIT.sunC); gl.uniform1f(U.uFogD, fxOn("fog2") ? fogDist() : fp ? 260 : 330); fxU(U);
-                    for (const [shape, nm] of [[GFX2 && GR2 ? BLADE2 : BLADE, "grassBuf"], [FLOWER, "flowersBuf"]]) {
+                    const nw3 = opts.quality !== 0 && GR2 && !window.AE_OLDENV, GRp = nw3 ? GR2 : GR; gl.useProgram(GRp.p); const U = GRp.U, A = GRp.A; gl.uniformMatrix4fv(U.uVP, false, VP); gl.uniform1f(U.uT, t); gl.uniform3fv(U.uPush, player.p); gl.uniform3fv(U.uCam, eyeW); gl.uniform3fv(U.uFog, LIT.fog); gl.uniform3fv(U.uAmb, LIT.amb); gl.uniform3fv(U.uSunC, LIT.sunC); gl.uniform1f(U.uFogD, fxOn("fog2") ? fogDist() : fp ? 260 : 330); fxU(U);
+                    for (const [shape, nm] of [[nw3 ? BLADE2 : BLADE, "grassBuf"], [FLOWER, "flowersBuf"]]) {
                         gl.bindBuffer(gl.ARRAY_BUFFER, shape.b); gl.enableVertexAttribArray(A.aP); gl.vertexAttribPointer(A.aP, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(A.aC); gl.vertexAttribPointer(A.aC, 3, gl.FLOAT, false, 24, 12);
-                        for (const ch of chunks.values()) { const ib = ch[nm]; if (!ib || !chIn(ch)) continue; gl.bindBuffer(gl.ARRAY_BUFFER, ib.b); gl.enableVertexAttribArray(A.iO); gl.vertexAttribPointer(A.iO, 3, gl.FLOAT, false, 28, 0); INST.vertexAttribDivisorANGLE(A.iO, 1); gl.enableVertexAttribArray(A.iS); gl.vertexAttribPointer(A.iS, 4, gl.FLOAT, false, 28, 12); INST.vertexAttribDivisorANGLE(A.iS, 1); const rg2 = shape === BLADE2 ? Math.max(Math.abs(ch.cx - Math.floor(pc.p[0] / CH)), Math.abs(ch.cz - Math.floor(pc.p[2] / CH))) : 0; INST.drawArraysInstancedANGLE(gl.TRIANGLES, 0, shape.n, rg2 <= 1 ? ib.n : Math.floor(ib.n * (rg2 === 2 ? 0.4 : 0.16))); }   /* 새 풀: 먼 칸은 일부만 그림 */
+                        for (const ch of chunks.values()) { const ib = ch[nm]; if (!ib || !chIn(ch)) continue; gl.bindBuffer(gl.ARRAY_BUFFER, ib.b); gl.enableVertexAttribArray(A.iO); gl.vertexAttribPointer(A.iO, 3, gl.FLOAT, false, 28, 0); INST.vertexAttribDivisorANGLE(A.iO, 1); gl.enableVertexAttribArray(A.iS); gl.vertexAttribPointer(A.iS, 4, gl.FLOAT, false, 28, 12); INST.vertexAttribDivisorANGLE(A.iS, 1); const rg2 = shape === BLADE2 ? Math.max(Math.abs(ch.cx - Math.floor(pc.p[0] / CH)), Math.abs(ch.cz - Math.floor(pc.p[2] / CH))) : 0; INST.drawArraysInstancedANGLE(gl.TRIANGLES, 0, shape.n, Math.floor(ib.n * (rg2 <= 1 ? 1 : rg2 === 2 ? 0.45 : 0.2) * (nw3 && lowAuto ? 0.45 : 1))); }   /* 새 풀: 먼 칸은 일부만 그림 */
                         INST.vertexAttribDivisorANGLE(A.iO, 0); INST.vertexAttribDivisorANGLE(A.iS, 0); gl.disableVertexAttribArray(A.iO); gl.disableVertexAttribArray(A.iS);
                     }
                     gl.disableVertexAttribArray(A.aP); gl.disableVertexAttribArray(A.aC);
@@ -5653,7 +5908,7 @@ float ds=length(vW-uCam);float fg=fxFog(vW,uCam,uFogD);gl_FragColor=vec4(mix(L,u
                 gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, RW, RH); gl.disable(gl.DEPTH_TEST);
                 gl.useProgram(POST.p); gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); gl.enableVertexAttribArray(POST.A.aQ); gl.vertexAttribPointer(POST.A.aQ, 2, gl.FLOAT, false, 0, 0);
                 gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ftex); gl.uniform1i(POST.U.uTex, 0); gl.uniform2f(POST.U.uRes, RW, RH);
-                gl.uniform1f(POST.U.uTilt, !fp && opts.fx !== 1 && opts.fx !== 3 ? 1 : 0); gl.uniform1f(POST.U.uDith, opts.fx === 2 || opts.fx === 3 ? 0 : 1); gl.uniform1f(POST.U.uPal, opts.fx === 4 ? 1 : 0); gl.uniform1f(POST.U.uEdge, opts.fx === 3 || !opts.quality || lowAuto ? 0 : 1);   /* 테두리선 · 모서리 그림자 (효과 끄기 · 풀 적게(서버컴) 에서는 끔) */
+                gl.uniform1f(POST.U.uTilt, !fp && opts.fx !== 1 && opts.fx !== 3 ? 1 : 0); gl.uniform1f(POST.U.uDith, opts.fx === 2 || opts.fx === 3 ? 0 : 1); gl.uniform1f(POST.U.uPal, opts.fx === 4 ? 1 : 0); gl.uniform1f(POST.U.uEdge, opts.fx === 3 || !opts.quality || lowAuto ? 0 : env3() ? 0.5 : 1);   /* 테두리선 · 모서리 그림자 (효과 끄기 · 풀 적게(서버컴) 에서는 끔) */
                 gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disableVertexAttribArray(POST.A.aQ);
                 ctx.drawImage(gc, 0, 0, W, H);
                 if (fxFlashA > 0) { const a = fxFlashA * (1 - (t - fxFlashT) / 0.09); if (a > 0.01 && t >= fxFlashT) { ctx.fillStyle = `rgba(255,250,235,${a.toFixed(3)})`; ctx.fillRect(0, 0, W, H); } else fxFlashA = 0; }   // 폭발 첫 순간 흰 섬광
@@ -6553,6 +6808,8 @@ float em9=0.;if(uStt.x>.5){vec4 z9=stt9(tx.rgb,su);tx.rgb=z9.rgb;em9=z9.w;}vec3 
                 return (RPART = { W: W.up(gl), T: T.up(gl) }); }
             const FEM_L = [0.8, 1, 0.8], FEM_H = [0.86, 1, 0.86];
             // t160 전신 그림 판: 바탕(모서리 색과 이어진 부분)을 지우고, 그림이 있는 상자만 잘라 판 하나로 그림. 방향은 머리판과 같은 규칙(정면 · 45° · 90° · 135° · 뒤, 왼쪽은 좌우 뒤집기)
+            const RFACE = {}, FFR = { pukka: 1.35, brondan: 1.3, nib: 1.1, aeri: 0.95, pelu: 0.95 };   // t176 종족 그림에서 잘라 낸 얼굴
+            function mFace(race, x, y, w, h, fr) { bodySpr("race_" + race); const F = RFACE[race]; if (!F) return false; const sh = F.c.height * fr * (FFR[race] || 1), sw = sh * w / h, sx = F.cx - sw / 2, old = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; const a = Math.max(0, sx), b = Math.min(F.c.width, sx + sw); ctx.drawImage(F.c, a, 0, b - a, sh, x + (a - sx) / sw * w, y, (b - a) / sw * w, h); ctx.imageSmoothingEnabled = old; return true; }
             const BSPR = new Map();
             function bodySpr(id) { let S = BSPR.get(id); if (S !== undefined) return S; const o = bodyImg(id); if (!o) return null; S = null;
                 try { const mkL = (pf, N) => { const L = []; for (let n = 0; n < (N || 5); n++) { const im = o[pf + n], W = Math.min(512, im.naturalWidth), H = Math.round(W * im.naturalHeight / im.naturalWidth), cv = document.createElement("canvas"); cv.width = W; cv.height = H; const c = cv.getContext("2d"); c.drawImage(im, 0, 0, W, H);
@@ -6565,6 +6822,7 @@ float em9=0.;if(uStt.x>.5){vec4 z9=stt9(tx.rgb,su);tx.rgb=z9.rgb;em9=z9.w;}vec3 
                         let x0 = W, x1 = 0, y0 = H, y1 = 0; for (let i = 0; i < W * H; i++) if (K[i]) d[i * 4 + 3] = 0; else { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
                         if (x1 <= x0 || y1 <= y0) throw 0; c.putImageData(I, 0, 0); const bw = x1 - x0 + 1, bh = y1 - y0 + 1, k = Math.min(1, 512 / bh), c2 = document.createElement("canvas"); c2.width = 256; c2.height = 512; c2.getContext("2d").drawImage(cv, x0, y0, bw, bh, 0, 0, 256, 512);
                         const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c2); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                        if (pf === "s" && n === 0 && /^race_/.test(id)) { const fc = document.createElement("canvas"); fc.width = bw; fc.height = bh; fc.getContext("2d").drawImage(cv, x0, y0, bw, bh, 0, 0, bw, bh); let sx = 0, sn = 0; const yt = y0 + Math.round(bh * 0.14); for (let y = y0; y < yt; y++) for (let x = x0; x <= x1; x++) if (!K[y * W + x]) { sx += x - x0; sn++; } RFACE[id.slice(5)] = { c: fc, cx: sn ? sx / sn : bw / 2 }; }   /* t176 용병 얼굴 */
                         L.push({ tx, asp: bw / bh, hh: bh / H }); void k; } return L; };
                     const L = mkL("s"), h0 = L[0].hh, has = (pf) => [0, 1, 2, 3, 4].every((n) => o[pf + n] && o[pf + n].complete && o[pf + n].naturalWidth), LA = has("a") ? mkL("a") : null, LB = has("b") ? mkL("b") : LA, has3 = (pf) => [0, 1, 2].every((n) => o[pf + n] && o[pf + n].complete && o[pf + n].naturalWidth), P = {}; for (const pf of ["k", "w", "d", "c"]) if (has3(pf)) P[pf] = mkL(pf, 3); for (const [pf, q] of [["k", "K"], ["c", "C"]]) if ([3, 4].every((n) => o[pf + n] && o[pf + n].complete && o[pf + n].naturalWidth)) { o[q + 0] = o[pf + 3]; o[q + 1] = o[pf + 4]; P[q] = mkL(q, 2); }   /* t173 뒤쪽 135° · 뒤 동작 */   /* t164 동작 그림: k 타격 · w 준비 · d 치켜들기 · c 시전 (정면 · 45° · 90° 세 방향만) */
                     for (const q of L.concat(LA || [], LB || [], P.k || [], P.w || [], P.d || [], P.c || [], P.K || [], P.C || [])) q.hr = q.hh / h0; S = { L, LA, LB, P, h: (window.AE_BODYIDS || {})[id] || 0 }; }   /* t161 걷는 그림 a · b (있을 때만) */ catch (err) { S = null; }
@@ -7045,6 +7303,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
             let scnKey = "", scnT0 = 0; const scnVisit = {};   // 대사 진행 상태 (방문마다 시작 줄 바꿈)
             const prC = document.createElement("canvas"); prC.width = 192; prC.height = 192; const prG = prC.getContext("2d"); prG.imageSmoothingEnabled = false;
             function drawPortrait(m, x, y, sz) {   // 2026-11-28 용병 얼굴 = 대화창과 같은 애니 초상화 (옛 블록 인물 대신)
+                if (m.race && m.cls) { ctx.fillStyle = "#2a2440"; ctx.fillRect(x, y, sz, sz); ctx.save(); ctx.beginPath(); ctx.rect(x, y, sz, sz); ctx.clip(); const ok = mFace(m.race, x, y + sz * 0.04, sz, sz * 0.96, 0.27); ctx.restore(); if (ok) return; }
                 const pc = portraitOf({ id: m.id || "merc_" + m.name, race: m.race, col: CL[m.cls] ? CL[m.cls].col : "#7a6aa8" }, false, ((t * 0.7) % 4) > 3.86, 0), ph = sz, pw = sz * pc.width / pc.height;
                 ctx.fillStyle = "#2a2440"; ctx.fillRect(x, y, sz, sz); const old = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.drawImage(pc, x + (sz - pw) / 2, y, pw, ph); ctx.imageSmoothingEnabled = old; }
             function drawScene(n, x, y, w, h, speech) {
@@ -8942,7 +9201,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                 const W2 = WX.cur, nm = (REGIONS[regionOf(player.p[2], player.p[0])] || {}).name || "";
                 if (W2 === "rain") return "rain"; if (W2 === "storm") return "storm"; if (W2 === "snow") return /빙하|서리/.test(nm) ? "blizzard" : "snow"; if (W2 === "fog") return "fog"; if (W2 === "sand") return "sand"; if (W2 === "ash") return "ash";
                 if (nightK > 0.55) return /서리|빙하|눈|얼음/.test(nm) ? "aurora" : "fireflies";
-                if (/숲|단풍|가을|보라/.test(nm)) return "leaves"; return "";
+                if (/단풍|가을/.test(nm) || (/숲|보라/.test(nm) && (seasonOf() === 2 || ENV.sea < 0))) return "leaves"; return "";
             }
             function pfxPlay(name, p, o = {}) { const m = PFX.FX[name]; if (!m) return; if (p && fp && !tpv && player && Math.hypot(p[0] - player.p[0], p[2] - player.p[2]) < 1.5) { p = null; o = { ...o, scr: o.scr || [W / 2, H * 0.92], k: (o.k || 1) * 1.6 }; }   /* 1인칭: 내 몸에 붙는 연출은 화면 아래 가운데로 */ if (pfxOne.length > 14) pfxOne.shift(); const cv = document.createElement("canvas"); cv.width = m.meta.size[0]; cv.height = m.meta.size[1];
                 pfxOne.push({ m, p, scr: o.scr, full: o.full, k: o.k || 1, t: 0, cv, g: cv.getContext("2d"), img: null, f: PFX.createFrame(cv.width, cv.height), fx: PFX.createFx(m, { x: m.meta.origin[0], y: m.meta.origin[1], ...(o.opt || {}) }) }); }
@@ -9004,6 +9263,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                 if (RN.built) for (const sg of RN.signs) { if (Math.abs(sg.x - player.p[0]) > 30 || Math.abs(sg.z - player.p[2]) > 30) continue; const s = toScreen([sg.x, heightAt(sg.x, sg.z) + 4.2, sg.z]); if (!s || s[2] > 30) continue; txt("이정표 → " + sg.to + " " + sg.m + "m", s[0], s[1], "#f0dca8", 5, "center"); }   /* t119 이정표 글 */
                 { const bubs = []; for (const n of NPCS) if (n.bub && n.bub.until > t) bubs.push([[n.x, heightAt(n.x, n.z) + 5.9, n.z], n.bub]); for (const e of ents) if (e.bub && e.bub.until > t && !e.dead) bubs.push([[e.p[0], e.p[1] + 5.2, e.p[2]], e.bub]);   // 말풍선: 머리 위에 붙어 몇 초 머묾
                     for (const [p3, b3] of bubs) { const s3 = toScreen(p3); if (!s3 || s3[2] > 40) continue; ctx.font = `${Math.max(7.5, 6 * TSC)}px ${FONT}`; const tw3 = ctx.measureText(b3.s).width + 8, al = Math.min(1, (b3.until - t) * 2); ctx.globalAlpha = al; ctx.fillStyle = "rgba(16,12,28,.82)"; ctx.fillRect(s3[0] - tw3 / 2, s3[1] - 2, tw3, 11); ctx.fillStyle = "rgba(16,12,28,.82)"; ctx.fillRect(s3[0] - 2, s3[1] + 9, 4, 3); txt(b3.s, s3[0], s3[1], b3.col, 6, "center"); ctx.globalAlpha = 1; } }
+                mUi();
                 for (const f of floats) { const s = toScreen(f.p); if (!s) continue; ctx.globalAlpha = Math.min(1, f.t * 2.5); txt(f.s, s[0], s[1], f.col, f.size, "center", true); ctx.globalAlpha = 1; }
                 if (fp) { ctx.fillStyle = "#ffffff"; ctx.fillRect(W / 2 - 3, H / 2, 2, 1); ctx.fillRect(W / 2 + 2, H / 2, 2, 1); ctx.fillRect(W / 2, H / 2 - 3, 1, 2); ctx.fillRect(W / 2, H / 2 + 2, 1, 2); }
                 if (tpv && !deadT && !win && stamina < 97) { const s = toScreen([pc.p[0], pc.p[1] + 2.1 * (pc.rs || 1), pc.p[2]]); if (s) { const px = 0.5 * H / (s[2] * Math.tan(0.5)), x = Math.round(s[0] + px * 1.45), h8 = Math.max(14, Math.round(px * 2.0)), y = Math.round(s[1] - h8 / 2), f8 = Math.max(0, stamina / 100), lo = stamina < 25; ctx.fillStyle = "rgba(12,10,20,.7)"; ctx.fillRect(x - 1, y - 1, 5, h8 + 2); ctx.fillStyle = lo ? (Math.floor(t * 8) % 2 ? "#ff6a4a" : "#b8402a") : "#e8d060"; const fh = Math.round(h8 * f8); ctx.fillRect(x, y + h8 - fh, 3, fh); ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(x, y + h8 - fh, 1, fh); } }   /* t173 캐릭터 옆 기력 막대 */
@@ -9130,7 +9390,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                 const mark = (wx, wz, col) => { const [px, py] = mp(wx, wz); const qx = Math.max(x + 3, Math.min(x + s - 3, px)), qy = Math.max(y + 3, Math.min(y + s - 3, py)); ctx.fillStyle = col; ctx.fillRect(qx - 1, qy - 3, 3, 6); ctx.fillRect(qx - 3, qy - 1, 7, 3); };
                 const QLm = qList(); for (const Q of QLm) if (Q.tp) mark(Q.tp[0], Q.tp[2], Q.col); if (G2.evMark) mark(G2.evMark.x, G2.evMark.z, "#ff7ab8");
                 ctx.restore(); ctx.fillStyle = "#ffffff"; ctx.fillRect(cx - 1, cy - 1, 3, 3);
-                txt({ clear: "☀ 맑음", rain: "🌧 비", storm: "⛈ 폭풍우", snow: "❄ 눈", fog: "🌫 안개", sand: "🌪 모래바람", ash: "🌋 화산재" }[WX.cur] || "", x + 2, y + 2, "#e8f0ff", 5);
+                txt({ clear: "☀ 맑음", rain: "🌧 비", storm: "⛈ 폭풍우", snow: "❄ 눈", fog: "🌫 안개", sand: "🌪 모래바람", ash: "🌋 화산재" }[WX.cur] + " · " + seaName(), x + 2, y + 2, "#e8f0ff", 5);
                 { let ri = 0; for (const Q of QLm) { if (!Q.tp) continue;   // 퀘스트마다 자기 색 화살표 (미니맵 테두리) + 첫 퀘스트 거리
                     const [px, py] = mp(Q.tp[0], Q.tp[2]), a = Math.atan2(py - cy, px - cx), dd = Math.hypot(Q.tp[0] - player.p[0], Q.tp[2] - player.p[2]);
                     const r = s / 2 - 6, inside = Math.hypot(px - cx, py - cy) < r, rr = inside ? 9 + ri * 2 : r;
@@ -9283,7 +9543,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                 const gd = ctx.createLinearGradient(0, H - 200, 0, H); gd.addColorStop(0, "rgba(0,0,0,0)"); gd.addColorStop(1, "rgba(0,0,0,.55)"); ctx.fillStyle = gd; ctx.fillRect(0, H - 200, W, 200);
                 // 초상화 (화소 2점 = 원본 1점 · 선명하게)
                 const k = 2.5 / (1080 / H), pw = PR_W * k, ph = PR_H * k, px = 4, py = H - ph, blink = ((t * 0.7) % 4) > 3.86, talkF = typing && Math.floor(t * 9) % 2 === 0;
-                const exN = win.ex != null ? win.ex : useDl ? win.dl.ex : exprOf(speech), pc = portraitOf(n, talkF, blink, exN), old = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = !(pc instanceof HTMLCanvasElement); ctx.drawImage(pc, px, py + (pc instanceof HTMLCanvasElement || !talkF ? 0 : 0.6), pw, ph);   /* 그림 초상화는 부드럽게 · 말할 때 살짝 움직임 */ ctx.imageSmoothingEnabled = old;
+                const exN = win.ex != null ? win.ex : useDl ? win.dl.ex : exprOf(speech), pc = portraitOf(n, talkF, blink, exN), old = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = !(pc instanceof HTMLCanvasElement); if (!(/^merc:/.test(n.id) && n.race && mFace(n.race, px, py + (talkF ? 0.8 : 0), pw, ph, 0.4))) ctx.drawImage(pc, px, py + (pc instanceof HTMLCanvasElement || !talkF ? 0 : 0.6), pw, ph);   /* 그림 초상화는 부드럽게 · 말할 때 살짝 움직임 */ ctx.imageSmoothingEnabled = old;
                 // 대사 창
                 const bx = Math.round(px + pw * 0.9), by = H - 96, bw = W - bx - 6, bh = 90; winRect = [bx, by, bw, bh];
                 ctx.fillStyle = "rgba(14,10,26,.9)"; ctx.fillRect(bx, by, bw, bh); ctx.strokeStyle = "#c8a050"; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1); ctx.strokeStyle = "#5a4a30"; ctx.strokeRect(bx + 2.5, by + 2.5, bw - 5, bh - 5);
@@ -9377,7 +9637,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                 const d = ix || iz ? [fw[0] * iz - rt[0] * ix, fw[1] * iz - rt[1] * ix] : [Math.sin(player.yaw), Math.cos(player.yaw)], l = Math.hypot(d[0], d[1]) || 1;
                 roll = { t: 0.35 * (1 - LD * 0.35), d: [d[0] / l, d[1] / l], sp: 30 * (1 - LD * 0.3) }; roll.t0 = roll.t;   /* t159 ease-out 용 */ pc.cast = null; pc.chan = null; api.sfx("jump"); { const gy = heightAt(pc.p[0], pc.p[2]), dc = hex("#cdbb96"); for (let k = 0; k < 9; k++) { const an = Math.random() * 6.283; parts.push({ p: [pc.p[0] + Math.cos(an) * 0.6, gy + 0.2, pc.p[2] + Math.sin(an) * 0.6], v: [Math.cos(an) * 1.8 - roll.d[0] * 4, 0.7 + Math.random(), Math.sin(an) * 1.8 - roll.d[1] * 4], life: 0.45, max: 0.45, c: dc, s: 0.26, g: -0.3, e: 0 }); } }   /* t173 구르기 먼지 */
             }
-            const GAMEKEYS = [" ", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Shift"];
+            const GAMEKEYS = [" ", "Enter", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Shift"];
             const WINKEYS = { m: bigMapWin, i: invWin, k: talentWin, j: questWin, n: charWin, p: mercWin, b: fortWin, t: mapWin, o: codexWin };
             const inst = {
                 buttons: [{ label: "전술 멈춤", key: "h", title: "H", on: () => paused }, { label: "가방", key: "i", title: "I" }, { label: "퀘스트", key: "j", title: "J" }, { label: "용병", key: "p", title: "P" }, { label: "지도", key: "t", title: "T" }, { label: "회귀", key: "b", title: "B · 마지막으로 쉰 지맥 화로(마을)로 순간이동 (5초)" }, { label: "도감", key: "o", title: "O" }, { label: "저장 지우기", key: "_new", title: "이 저장 칸을 지우고 처음부터" }],
@@ -9416,11 +9676,12 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                     if (k === "f") { const s = reactOf(pc.cls); if (s.lv <= pc.lv) useSkill(s); else floatTxt(player.p, "Lv3에 열림", "#ff6b81", 8); return; }
                     const i = KEYS.indexOf(k); if (i >= 0) { const s = barAt(i); if (s && !e.repeat) useSkill(s); return; }
                     const si = ["!", "@", "#"].indexOf(e.key); if (si >= 0) { const s = subSkills()[si]; if (s && pc === player && !e.repeat) useSkill(s); else if (!G2.sub) say("보조 직업은 Lv25 에 스승 카엘에게 배웁니다", P.ink, 2); return; }
+                    if (k === "Enter") { if (!e.repeat && deadT <= 0) mEnter(); return; } if (k === "Backspace" && MM.card) { mAnswer(false); return; }   /* t176 용병에게 말 걸기 · 제안 답하기 */
                     keys[k] = true;
                     if (!e.repeat && e.type !== "keydown") setTimeout(() => { keys[k] = false; }, 150);
                 },
                 keyup(e) { keys[kOf(e)] = false; },
-                _dbg: () => ({ get msgs() { return msgs; }, fireSkill: (u, sk, ap, tg) => fireSkill(u, sk, ap, tg), SKILLS, HOUSES, WX, fx: { FX, FXS, FXB, FXP, gl, mfbo, trail: (u, c, R, h, d) => fxTrail(u, c, R, h, d), boom: (p, r) => fxBoom(p, r), explode: (p, r, dmg, src, sm) => explode(p, r, dmg, src, sm), get trails() { return trails; }, get booms() { return booms; }, get low() { return lowAuto; }, set low(v) { lowAuto = v; }, waterY: () => fxWaterY() }, dlgN: () => DLG ? Object.keys(DLG).length : -1, dlgTalk: (id) => dlgTalk(id), gfx2Sample: (on, dir) => gfx2Sample(on, dir), get GFX2S() { return GFX2S; }, dd: (s, g, a, el, o) => dealDamage(s, g, a, el, o || {}), get deadT() { return deadT; }, get fpOn() { return fp; }, get cineT() { return cineT; }, get tNow() { return t; }, dropLoot: (e) => dropLoot(e), spawn: (k, x, z, l) => spawnFoe(k, x, z, l), kill: (e) => kill(e, player), bossSay: (e, i) => bossSay(e, i), pickMove: (e) => pickMove(e, player, 1, 0, 1), codexWin: () => codexWin(), s18Tab: (i) => s18Tab(i), achCheck: () => achCheck(true), giftWin: (id) => giftWin(id), SIDEQ: () => SIDEQ, portraitOf: (n, a, b) => portraitOf(n, a, b), REGIONS: () => REGIONS, NPCS: () => NPCS, LMall: () => LM, FOES: () => FOES, regionOf: (x, z) => regionOf(z, x), QLall: () => QUESTS, KQ: () => (typeof KQUESTS !== "undefined" ? KQUESTS : null), LMk: (k) => LM[k], QLs: () => QL(), get mxy() { return [mx, my, wmHover]; }, setView(y, p) { fpYaw = y; fpPitch = p; }, get paused() { return paused; }, TILES, genMerc, hire, syncParty, makeItem, giveItem, equip, specWin, barWin, barAt, side: { SIDEQ, sideEv, sideDone, codexWin, applyWC, regionEnter, get win() { return win; } }, get player() { return player; }, get mountSt() { return [mountOn, mountCast, flyH, keys[" "], keys.w]; }, get G2() { return G2; }, get win() { return win; }, set win(v) { win = v; }, portraitOf, exprOf, prSpec, PR_RACE, NPCLINE: typeof NPCLINE !== "undefined" ? NPCLINE : {}, get ents() { return ents; }, get zones() { return zones; }, get barrels() { return barrels; }, get chunks() { return chunks; }, get picking() { return picking; }, get win() { return win; }, get winRows() { return winRows; }, set fp(v) { fp = v; }, get tpv() { return tpv; }, MOUNTS, set dgRun(v) { dgRun = v; }, get dgRun() { return dgRun; }, dgSpawn: (d) => dgSpawn(d), setMount: (id, on) => { G2.mount = id; if (!G2.mounts.includes(id)) G2.mounts.push(id); mountOn = !!on; }, set flyH(v) { flyH = v; }, set tpv(v) { tpv = v; }, set tpD(v) { tpD = v; }, get roll() { return roll; }, doRoll: () => doRoll(), lockOn: (e) => { lockT = e; }, swing: (u) => swing(u), get stam() { return stamina; }, set stam(v) { stamina = v; }, keys, get eyeW() { return eyeW; }, RIGS, BOSSPR, set yaw(v) { camYawT = camYaw = v; }, set dayT(v) { dayT = v; }, startGame, liquidAt, heightAt, gearUp(lv, rar) { for (const sl of ["weapon", "armor", "trinket"]) { const it = makeItem(lv, rar, sl); if (sl === "weapon") { it.wt = WT_OK[G2.cls][0]; } it.up = Math.min(3, Math.floor(lv / 12)); giveItem(it, true); equip(it); } }, newChar(id, race) { pickI = CLASSES.findIndex((c2) => c2.id === id); if (race) { const R0 = RACES.find((r) => r.id === race); pendingNew = { side: R0.fac, race, look: { skin: 0, hair: 0, hc: 0 }, name: "시험" }; } startGame(null); }, HOME, homeD, CAMPS, get campsL() { return camps; }, useSkill: (id) => useSkill(SK[id]), dealDamage, spawnFoe, gainXp, react, explode, setAim(p) { aimPt = p; mouseIn = false; }, genMerc, hire, interact, talk: (id) => { const n0 = NPCS.find((n) => n.id === id); talk(n0); if (win && n0 && !n0.obj && !win.npc) win.npc = n0; }, finishQuest, curQ, winPick, syncParty, teleport(x, z) { player.p = [x, heightAt(x, z), z]; for (const m of partyMercs()) m.p = [x + 3, heightAt(x + 3, z + 3), z + 3]; }, LM, NPCS, randomEvent, endingWin, recalc: () => recalc(player, true), allNodes, useNode, get gather() { return gather; } }),
+                _dbg: () => ({ bcT: (x, z, q) => { const a = performance.now(), c9 = buildChunk(gl, x, z, q); dropChunk(c9); return performance.now() - a; }, MM, mTalk, mAnswer, mPropose, mUnit, mBond, mAsk, mercMind, get msgs() { return msgs; }, fireSkill: (u, sk, ap, tg) => fireSkill(u, sk, ap, tg), SKILLS, HOUSES, WX, fx: { FX, FXS, FXB, FXP, gl, mfbo, trail: (u, c, R, h, d) => fxTrail(u, c, R, h, d), boom: (p, r) => fxBoom(p, r), explode: (p, r, dmg, src, sm) => explode(p, r, dmg, src, sm), get trails() { return trails; }, get booms() { return booms; }, get low() { return lowAuto; }, set low(v) { lowAuto = v; }, waterY: () => fxWaterY() }, dlgN: () => DLG ? Object.keys(DLG).length : -1, dlgTalk: (id) => dlgTalk(id), gfx2Sample: (on, dir) => gfx2Sample(on, dir), get GFX2S() { return GFX2S; }, dd: (s, g, a, el, o) => dealDamage(s, g, a, el, o || {}), get deadT() { return deadT; }, get fpOn() { return fp; }, get cineT() { return cineT; }, get tNow() { return t; }, dropLoot: (e) => dropLoot(e), spawn: (k, x, z, l) => spawnFoe(k, x, z, l), kill: (e) => kill(e, player), bossSay: (e, i) => bossSay(e, i), pickMove: (e) => pickMove(e, player, 1, 0, 1), codexWin: () => codexWin(), s18Tab: (i) => s18Tab(i), achCheck: () => achCheck(true), giftWin: (id) => giftWin(id), SIDEQ: () => SIDEQ, portraitOf: (n, a, b) => portraitOf(n, a, b), REGIONS: () => REGIONS, NPCS: () => NPCS, LMall: () => LM, FOES: () => FOES, regionOf: (x, z) => regionOf(z, x), QLall: () => QUESTS, KQ: () => (typeof KQUESTS !== "undefined" ? KQUESTS : null), LMk: (k) => LM[k], QLs: () => QL(), get mxy() { return [mx, my, wmHover]; }, setView(y, p) { fpYaw = y; fpPitch = p; }, get paused() { return paused; }, TILES, genMerc, hire, syncParty, makeItem, giveItem, equip, specWin, barWin, barAt, side: { SIDEQ, sideEv, sideDone, codexWin, applyWC, regionEnter, get win() { return win; } }, get player() { return player; }, get mountSt() { return [mountOn, mountCast, flyH, keys[" "], keys.w]; }, get G2() { return G2; }, get win() { return win; }, set win(v) { win = v; }, portraitOf, exprOf, prSpec, PR_RACE, NPCLINE: typeof NPCLINE !== "undefined" ? NPCLINE : {}, get ents() { return ents; }, get zones() { return zones; }, get barrels() { return barrels; }, get chunks() { return chunks; }, get picking() { return picking; }, get win() { return win; }, get winRows() { return winRows; }, set fp(v) { fp = v; }, get tpv() { return tpv; }, MOUNTS, set dgRun(v) { dgRun = v; }, get dgRun() { return dgRun; }, dgSpawn: (d) => dgSpawn(d), setMount: (id, on) => { G2.mount = id; if (!G2.mounts.includes(id)) G2.mounts.push(id); mountOn = !!on; }, set flyH(v) { flyH = v; }, set tpv(v) { tpv = v; }, set tpD(v) { tpD = v; }, get roll() { return roll; }, doRoll: () => doRoll(), lockOn: (e) => { lockT = e; }, swing: (u) => swing(u), get stam() { return stamina; }, set stam(v) { stamina = v; }, keys, get eyeW() { return eyeW; }, RIGS, BOSSPR, set yaw(v) { camYawT = camYaw = v; }, set dayT(v) { dayT = v; }, startGame, liquidAt, heightAt, gearUp(lv, rar) { for (const sl of ["weapon", "armor", "trinket"]) { const it = makeItem(lv, rar, sl); if (sl === "weapon") { it.wt = WT_OK[G2.cls][0]; } it.up = Math.min(3, Math.floor(lv / 12)); giveItem(it, true); equip(it); } }, newChar(id, race) { pickI = CLASSES.findIndex((c2) => c2.id === id); if (race) { const R0 = RACES.find((r) => r.id === race); pendingNew = { side: R0.fac, race, look: { skin: 0, hair: 0, hc: 0 }, name: "시험" }; } startGame(null); }, HOME, homeD, CAMPS, get campsL() { return camps; }, useSkill: (id) => useSkill(SK[id]), dealDamage, spawnFoe, gainXp, react, explode, setAim(p) { aimPt = p; mouseIn = false; }, genMerc, hire, interact, talk: (id) => { const n0 = NPCS.find((n) => n.id === id); talk(n0); if (win && n0 && !n0.obj && !win.npc) win.npc = n0; }, finishQuest, curQ, winPick, syncParty, teleport(x, z) { player.p = [x, heightAt(x, z), z]; for (const m of partyMercs()) m.p = [x + 3, heightAt(x + 3, z + 3), z + 3]; }, LM, NPCS, randomEvent, endingWin, recalc: () => recalc(player, true), allNodes, useNode, get gather() { return gather; } }),
                 stop() {
                     save1(); cancelAnimationFrame(raf); raf = 0; api.musicStop();
                     window.removeEventListener("keydown", onEsc, true); c.removeEventListener("mousemove", onMove); c.removeEventListener("mousedown", onDown); window.removeEventListener("mouseup", onUp); c.removeEventListener("wheel", onWheel); c.removeEventListener("mouseleave", onLeave); c.removeEventListener("contextmenu", onCtx);
