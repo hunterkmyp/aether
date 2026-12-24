@@ -6967,6 +6967,15 @@ float em9=0.;if(uStt.x>.5){vec4 z9=stt9(tx.rgb,su);tx.rgb=z9.rgb;em9=z9.w;}vec3 
             const BMASK = {}, BMREQ = {}; window.AETHER_BMASK = (id, m) => { const o = BMASK[id] = { im: {}, px: {} }; for (const k in m) { const im = new Image(); im.src = m[k]; o.im[k] = im; } };
             const maskOf = (id) => { const o = BMASK[id]; if (!o) { if (!BMREQ[id] && AE_BASE) { BMREQ[id] = 1; const s = document.createElement("script"); s.src = AE_BASE + "aether/body/mask_" + id.slice(5) + ".js"; s.onerror = () => { BMASK[id] = { bad: 1, im: {}, px: {} }; }; document.head.appendChild(s); } return null; } for (const k in o.im) if (!o.im[k].complete) return null; return o; };
             function maskPx(id, k, W, H) { const o = maskOf(id); if (!o || o.bad) return null; if (o.px[k] !== undefined) return o.px[k]; const im = o.im[k]; if (!im || im.naturalWidth !== W || im.naturalHeight !== H) return (o.px[k] = null); const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, W, H).data, r = new Uint8Array(W * H); for (let i = 0; i < r.length; i++) r[i] = Math.round(d[i * 4] / 25); return (o.px[k] = r); }
+            // ==== t179 머리 장비 그림(hats.js) · 장비 아이콘(icons_data.js) ====
+            let HATS = null, HATREQ = 0, ICOD = null, ICOREQ = 0; const HATIM = {}, ICOIM = {};
+            const addJs = (f, bad) => { const s = document.createElement("script"); s.src = AE_BASE + "aether/body/" + f; s.onerror = bad; document.head.appendChild(s); };
+            window.AETHER_HATS = (d) => { for (const n in d.v) HATIM[n] = d.v[n].map((q) => { const im = new Image(); im.src = q[0]; return { im, ax: q[1], ay: q[2] }; }); HATS = d; };
+            window.AETHER_ICONS = (d) => { for (const k in d) { const im = new Image(); im.src = d[k]; ICOIM[k] = im; } ICOD = 1; };
+            function hatsReady() { if (HATS) { for (const n in HATIM) for (const q of HATIM[n]) if (!q.im.complete) return false; return true; } if (!HATREQ && AE_BASE) { HATREQ = 1; addJs("hats.js", () => { HATS = { v: {}, a: {}, h: 110 }; }); } return false; }
+            const HATN = { "두건": "hood", "마법사 모자": "wizard", "가죽 모자": "leathercap", "깃털 모자": "feather", "고글": "goggles", "사슬 두건": "chainhood", "투구": "helm", "뿔투구": "horned", "비늘 투구": "scale", "털모자": "fur", "가면": "mask", "관": "crown" };
+            const hatOf = (it) => { if (!it || G2.noGear) return ""; if (it.uniq === "sunmask") return "sunmask"; const n = it.bs || it.name; return HATN[n] || (/왕관/.test(n) ? "crown" : /투구/.test(n) ? "helm" : /삼각모|밀짚/.test(n) ? "leathercap" : /두건/.test(n) ? "hood" : /가면/.test(n) ? "mask" : /모자/.test(n) ? "leathercap" : /관/.test(n) ? "crown" : "helm"); };
+            function iconImg(it) { if (!ICOD) { if (!ICOREQ && AE_BASE) { ICOREQ = 1; addJs("icons_data.js", () => {}); } return null; } const im = (it.uniq && ICOIM["u:" + it.uniq]) || ICOIM[it.bs || it.wt || it.name]; if (!im || !im.complete || !im.naturalWidth) return null; im.hi = true; return im; }
             const TPART = [1, 2, 3, 5, 4, 6, 7];   // 색 문자열 순서: 머리 · 피부 · 망토 · 바지 · 조끼 · 장화 · 소매
             function tintPx(d, M, v) {
                 const T = v.split("|"), hx = [], med = []; TPART.forEach((p, i) => { if (T[i]) { const n = parseInt(T[i], 16); hx[p] = [n >> 16, (n >> 8) & 255, n & 255]; } }); if (!hx.length) return;
@@ -6986,23 +6995,29 @@ float em9=0.;if(uStt.x>.5){vec4 z9=stt9(tx.rgb,su);tx.rgb=z9.rgb;em9=z9.w;}vec3 
                 const M9 = /^race_/.test(id) ? maskPx(id, key, W, H) : null; if (M9) { const R9 = d.slice(); for (let i = 0; i < W * H; i++) if (M9[i] === 9) K[i] = 1; if (v) tintPx(d, M9, v);
                     for (let it = 0; it < 2; it++) { const E9 = []; for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (K[i] || !(K[i - 1] || K[i + 1] || K[i - W] || K[i + W])) continue; const j = i * 4; if (Math.abs(R9[j] - b[0]) + Math.abs(R9[j + 1] - b[1]) + Math.abs(R9[j + 2] - b[2]) < 300 - it * 120) E9.push(i); } for (const i of E9) K[i] = 1; } }   /* 가장자리에 남은 밝은 바탕 테두리 지우기 */
                 let x0 = W, x1 = 0, y0 = H, y1 = 0; for (let i = 0; i < W * H; i++) if (K[i]) d[i * 4 + 3] = 0; else { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-                if (x1 <= x0 || y1 <= y0) throw 0; c.putImageData(I, 0, 0); return { cv, x0, y0, bw: x1 - x0 + 1, bh: y1 - y0 + 1, H }; }
-            const mkTex = (F) => { const c2 = document.createElement("canvas"); c2.width = 256; c2.height = 512; c2.getContext("2d").drawImage(F.cv, F.x0, F.y0, F.bw, F.bh, 0, 0, 256, 512); const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c2); gl.generateMipmap(gl.TEXTURE_2D); for (const [k, q] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, q); return { tx, asp: F.bw / F.bh, hh: F.bh / F.H }; };
+                if (x1 <= x0 || y1 <= y0) throw 0; c.putImageData(I, 0, 0); const bh1 = y1 - y0 + 1;
+                const hat = v ? v.split("|")[7] : "", A = hat && HATS && HATS.a[id.slice(5)] && HATS.a[id.slice(5)][key], Q = A && HATIM[hat] && HATIM[hat][+key[1]];
+                if (!Q) return { cv, x0, y0, bw: x1 - x0 + 1, bh: bh1, H, h1: bh1 / H };
+                const k9 = A[2] / HATS.h, w9 = Q.im.naturalWidth * k9, h9 = Q.im.naturalHeight * k9, hx = A[0] - Q.ax * k9, hy = A[1] - Q.ay * k9, mid = (x0 + x1 + 1) / 2;
+                const half = Math.ceil(Math.max(mid - x0, x1 + 1 - mid, mid - hx, hx + w9 - mid)), top = Math.floor(Math.min(y0, hy)), c9 = document.createElement("canvas"); c9.width = half * 2; c9.height = y1 + 1 - top; const g9 = c9.getContext("2d", { willReadFrequently: true });
+                g9.drawImage(cv, half - mid, -top); g9.imageSmoothingEnabled = true; g9.imageSmoothingQuality = "high"; g9.drawImage(Q.im, hx - mid + half, hy - top, w9, h9);
+                return { cv: c9, x0: 0, y0: 0, bw: c9.width, bh: c9.height, H, h1: bh1 / H }; }
+            const mkTex = (F) => { const c2 = document.createElement("canvas"); c2.width = 256; c2.height = 512; c2.getContext("2d").drawImage(F.cv, F.x0, F.y0, F.bw, F.bh, 0, 0, 256, 512); const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c2); gl.generateMipmap(gl.TEXTURE_2D); for (const [k, q] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, q); return { tx, asp: F.bw / F.bh, hh: F.bh / F.H, h1: F.h1 }; };
             const faceOf = (F) => { const c = document.createElement("canvas"); c.width = F.bw; c.height = F.bh; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(F.cv, F.x0, F.y0, F.bw, F.bh, 0, 0, F.bw, F.bh); const yt = Math.max(1, Math.round(F.bh * 0.14)), a = g.getImageData(0, 0, F.bw, yt).data; let sx = 0, sn = 0; for (let i = 3, p = 0; i < a.length; i += 4, p++) if (a[i] > 40) { sx += p % F.bw; sn++; } return { c, cx: sn ? sx / sn : F.bw / 2, hh: F.bh / F.H }; };
             // 색을 입힌 몸 한 벌: 한 화면에 그림 한 장씩 만들어 끊김이 없게 함 · 다 만들기 전에는 앞의 모습을 보여 줌
             const BVAR = new Map(); let BVT = -1;
             function varGet(id, v) {
-                const key = id + "#" + v; let J = BVAR.get(key); if (J && J.S) { J.ut = t; return J.S; } if (J && J.bad) return null; const o = bodyImg(id), M = maskOf(id); if (!o || !M) return null; if (M.bad) return null;
+                const key = id + "#" + v; let J = BVAR.get(key); if (J && J.S) { J.ut = t; return J.S; } if (J && J.bad) return null; const o = bodyImg(id), M = maskOf(id); if (!o || !M) return null; if (M.bad) return null; if (v.split("|")[7] && !hatsReady()) return null;
                 if (!J) BVAR.set(key, J = { ut: t, R: {}, todo: ["s0", "s1", "s2", "s3", "s4", "a0", "a1", "a2", "a3", "a4", "k0", "k1", "k2", "k3", "k4", "c0", "c1", "c2", "c3", "c4"].filter((k) => o[k]) }); J.ut = t;
                 if (BVT === t) return null; BVT = t;
                 try { const k = J.todo.shift(); J.R[k] = mkTex(frmOf(o, id, k, v)); } catch (err) { J.bad = 1; return null; }
-                if (J.todo.length) return null; const R = J.R, h0 = R.s0.hh, L = (p, a, b) => { const q = []; for (let i = a; i <= b; i++) { if (!R[p + i]) return null; q.push(R[p + i]); } return q; }; for (const k in R) R[k].hr = R[k].hh / h0;
+                if (J.todo.length) return null; const R = J.R, h0 = R.s0.h1 || R.s0.hh, L = (p, a, b) => { const q = []; for (let i = a; i <= b; i++) { if (!R[p + i]) return null; q.push(R[p + i]); } return q; }; for (const k in R) R[k].hr = R[k].hh / h0;
                 const LA = L("a", 0, 4), P = {}; for (const p of ["k", "c"]) { const q = L(p, 0, 2), q2 = L(p, 3, 4); if (q) P[p] = q; if (q2) P[p.toUpperCase()] = q2; } J.S = { L: L("s", 0, 4), LA, LB: LA, P, h: (window.AE_BODYIDS || {})[id] || 0, id };
                 if (BVAR.size > 4) { let old = null, ok = null; for (const [k2, q] of BVAR) if (q !== J && q.ut < t - 2 && (!old || q.ut < old.ut)) { old = q; ok = k2; } if (old) { for (const k2 in old.R) gl.deleteTexture(old.R[k2].tx); old.S = null; BVAR.delete(ok); } }
                 return J.S; }
             const RCV = new Map();
             function raceCv(race, v, key) {   // 화면(2D)에 그릴 그림: 만들기 화면 · 가방 · 용병 얼굴
-                const id = "race_" + race, k = id + "#" + (v || "") + "#" + key; let F = RCV.get(k); if (F) { RCV.delete(k); RCV.set(k, F); return F; } const o = bodyImg(id), m0 = maskOf(id); if (!o || !o[key] || !m0) return null;
+                const id = "race_" + race, k = id + "#" + (v || "") + "#" + key; let F = RCV.get(k); if (F) { RCV.delete(k); RCV.set(k, F); return F; } const o = bodyImg(id), m0 = maskOf(id); if (!o || !o[key] || !m0) return null; if ((v || "").split("|")[7] && !hatsReady()) return null;
                 try { F = faceOf(frmOf(o, id, key, v || "")); } catch (err) { return null; } RCV.set(k, F); if (RCV.size > 60) RCV.delete(RCV.keys().next().value); return F; }
             function bodyPic(race, v, dir, pose, x, y, w, h) {   // dir 0~7 (0 정면 · 4 뒤 · 5~7 왼쪽 = 뒤집기). 발을 아래 가운데에 맞춤
                 const n = dir > 4 ? 8 - dir : dir, F = raceCv(race, v, pose + n) || raceCv(race, "", "s" + n), B = raceCv(race, "", "s0"); if (!F || !B) return false; const B2 = raceCv(race, "", "s2") || B, as = (q) => q.c.width / q.c.height * q.hh / B.hh, H0 = Math.min(h, w / Math.max(as(B), as(B2))), fh = H0 * F.hh / B.hh, fw = fh * F.c.width / F.c.height, old = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; if (ctx.imageSmoothingQuality) ctx.imageSmoothingQuality = "high";
@@ -7015,7 +7030,7 @@ float em9=0.;if(uStt.x>.5){vec4 z9=stt9(tx.rgb,su);tx.rgb=z9.rgb;em9=z9.w;}vec3 
             function gearTint(sl) {   // 장비 재질 · 등급 · 속성 → 몸에 입힐 색 (평범한 가죽 · 천은 그림 그대로)
                 const it = G2.eq && G2.eq[sl]; if (!it || G2.noGear) return ""; const mt = matOf(it), r = RAR[it.rar] ? RAR[it.rar][1] : "#c8c8d0", ec = it.el && ELC[it.el] ? ELC[it.el][1] : null; let c = (sl === "armor" ? { cloth: "#5d5488", leather: "#7a5030", chain: "#78808f", plate: "#a4afc2", scale: "#3f7f6c", fur: "#a08058" } : sl === "hands" ? { cloth: "#8a80b8", leather: "#a07850", chain: "#959dab", plate: "#b9c3d2", scale: "#5f9c88", fur: "#bb9c72" } : { cloth: "#4d4674", leather: "#64422a", chain: "#6c7484", plate: "#939fb4", scale: "#376f60", fur: "#8c6c48" })[mt] || "#7a6a58";
                 if (mt === "leather" && it.rar < 2 && !ec) return sl === "hands" ? "a88462" : ""; if (ec) c = mixC(c, ec, 0.16); c = mixC(c, r, it.uniq ? 0.34 : it.rar >= 3 ? 0.17 : it.rar >= 1 ? 0.09 : 0); return c.slice(1); }
-            function playerV() { const a = lookV(G2.race || "melis", G2.look).split("|"), nk = G2.eq && G2.eq.neck; if (nk && /망토|외투|목도리/.test(nk.bs || nk.name) && !G2.noGear) a[2] = mixC({ cloth: "#5a4a8a", fur: "#9a7a52" }[matOf(nk)] || "#5a4a8a", RAR[nk.rar] ? RAR[nk.rar][1] : "#c8c8d0", nk.uniq ? 0.5 : 0.3).slice(1); return a.join("|") + "|" + gearTint("armor") + "|" + gearTint("feet") + "|" + gearTint("hands"); }
+            function playerV() { const a = lookV(G2.race || "melis", G2.look).split("|"), nk = G2.eq && G2.eq.neck; if (nk && /망토|외투|목도리/.test(nk.bs || nk.name) && !G2.noGear) a[2] = mixC({ cloth: "#5a4a8a", fur: "#9a7a52" }[matOf(nk)] || "#5a4a8a", RAR[nk.rar] ? RAR[nk.rar][1] : "#c8c8d0", nk.uniq ? 0.5 : 0.3).slice(1); return a.join("|") + "|" + gearTint("armor") + "|" + gearTint("feet") + "|" + gearTint("hands") + "|" + hatOf(G2.eq && G2.eq.head); }
             function vSpr(e, id) { if (!/^race_/.test(id)) return null; const v = e === player ? playerV() : e.merc && e.kind === "merc" ? mercV(e.merc) : ""; if (!/[0-9a-f]/.test(v)) return (e._vk = null); const S = varGet(id, v); if (S) { e._vk = id + "#" + v; return S; } const J = e._vk && e._vk.startsWith(id + "#") && BVAR.get(e._vk); if (J && J.S) { J.ut = t; return J.S; } return null; }
             const BSPR = new Map();
             function bodySpr(id) { let S = BSPR.get(id); if (S !== undefined) return S; const o = bodyImg(id); if (!o) return null; if (/^race_/.test(id) && !maskOf(id)) return null; S = null;
@@ -8672,6 +8687,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
             // ---- 아이콘 (16×16 픽셀을 코드로 그림 · 캐시)
             const ICO = {};
             function iconOf(e) {
+                if (e.it) { const im9 = iconImg(e.it); if (im9) return im9; }
                 const key = e.it ? `${e.it.slot}:${e.it.bs || e.it.wt || e.it.name}:${e.it.rar}:${matOf(e.it)}` : e.st ? "s:" + e.st : "g:" + e.gem;
                 if (ICO[key]) return ICO[key];
                 const c = document.createElement("canvas"); c.width = c.height = 16; const g = c.getContext("2d"), F = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
@@ -8776,7 +8792,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                     txt(`골드 ${G2.gold}  ·  물건을 누르면 삽니다 · 마우스를 올리면 설명`, x + 8, y + 22, "#ffd479", 8);
                     const L = getList(), cols = 8, cell = 44, gx = x + (w - cols * cell) / 2, gy = y + 38; let hover = null;
                     L.forEach((o, i) => { const cx = gx + (i % cols) * cell, cy = gy + Math.floor(i / cols) * (cell + 12), e = o.it ? { it: o.it } : { st: o.st, n: o.n }, col = o.it ? RAR[o.it.rar][1] : "#6a6488";
-                        ctx.fillStyle = "#1a1626"; ctx.fillRect(cx + 1, cy + 1, cell - 2, cell - 2); ctx.imageSmoothingEnabled = false; ctx.drawImage(iconOf(e), cx + 6, cy + 6, cell - 12, cell - 12);
+                        ctx.fillStyle = "#1a1626"; ctx.fillRect(cx + 1, cy + 1, cell - 2, cell - 2); ctx.imageSmoothingEnabled = !!iconOf(e).hi; ctx.drawImage(iconOf(e), cx + 6, cy + 6, cell - 12, cell - 12);
                         ctx.strokeStyle = col; ctx.lineWidth = o.it ? 2 : 1; ctx.strokeRect(cx + 1.5, cy + 1.5, cell - 3, cell - 3); ctx.lineWidth = 1; if (o.n) txt(String(o.n), cx + cell - 4, cy + cell - 12, "#ffffff", 7, "right", true);
                         txt(`${o.price}G`, cx + cell / 2, cy + cell + 1, G2.gold >= o.price ? "#ffd479" : "#8a6a6a", 6, "center");
                         if (mx >= cx && mx < cx + cell && my >= cy && my < cy + cell) hover = { e, cx, cy, o, col };
@@ -8807,7 +8823,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                 txt(`골드 ${G2.gold}  ·  가방 ${bagUsed()}/${bagCap()}칸`, x + 8, y + 22, "#ffd479", 8);
                 EQ_SLOTS.forEach((sl, i) => {
                     const bx = x + w - 8 - (EQ_SLOTS.length - i) * 33, by = y + 4, it = G2.eq[sl]; ctx.fillStyle = "#1a1626"; ctx.fillRect(bx, by, 30, 30); ctx.strokeStyle = it ? RAR[it.rar][1] : "#3a3450"; ctx.lineWidth = 2; ctx.strokeRect(bx + 1, by + 1, 28, 28); ctx.lineWidth = 1;
-                    if (it) { ctx.imageSmoothingEnabled = false; ctx.drawImage(iconOf({ it }), bx + 3, by + 3, 24, 24); hit(bx, by, 30, 30, () => { if (bagUsed() < bagCap()) { G2.eq[sl] = null; G2.items.push(it); recalc(player, false); api.sfx("click"); } }); }
+                    if (it) { ctx.imageSmoothingEnabled = !!iconOf({ it }).hi; ctx.drawImage(iconOf({ it }), bx + 3, by + 3, 24, 24); hit(bx, by, 30, 30, () => { if (bagUsed() < bagCap()) { G2.eq[sl] = null; G2.items.push(it); recalc(player, false); api.sfx("click"); } }); }
                     txt(SLOT_NM[sl], bx + 15, by + 32, "#8a80a8", 6, "center");
                 });
                 // 가방 칸 4개
@@ -8838,7 +8854,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                     const cx = gx + (i % cols) * cell, cy = gy + Math.floor(i / cols) * cell, e = view[i];
                     ctx.fillStyle = i >= cap ? "#140f1c" : "#1a1626"; ctx.fillRect(cx + 1, cy + 1, cell - 2, cell - 2);
                     if (e) {
-                        ctx.imageSmoothingEnabled = false; ctx.drawImage(iconOf(e), cx + 5, cy + 5, cell - 10, cell - 10);
+                        ctx.imageSmoothingEnabled = !!iconOf(e).hi; ctx.drawImage(iconOf(e), cx + 5, cy + 5, cell - 10, cell - 10);
                         ctx.strokeStyle = i === bagSel ? "#ffffff" : RAR_COL(e); ctx.lineWidth = i === bagSel ? 2 : 1; ctx.strokeRect(cx + 1.5, cy + 1.5, cell - 3, cell - 3); ctx.lineWidth = 1;
                         if (e.n) txt(String(e.n), cx + cell - 4, cy + cell - 12, "#ffffff", 7, "right", true);
                         if (e.it && e.it.lock) txt("🔒", cx + 3, cy + 2, "#ffd479", 6);
