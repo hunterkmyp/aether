@@ -10003,7 +10003,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
             function frame(now) {
                 raf = requestAnimationFrame(frame);
                 let dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
-                if (picking) { t += dt; drawPick(); mobTick(); return; }
+                if (picking) { t += dt; if (cs.step === 4) { const r9 = csRace().id, v9 = lookV(r9, cs.lk) + "||||"; if (/[0-9a-f]/.test(v9)) varGet("race_" + r9, v9); }   /* t184 이름을 고르는 동안 색 입힌 몸을 미리 만들어, 들어가자마자 고른 색으로 보이게 */ drawPick(); mobTick(); return; }
                 if (FX.ts > 0) dt *= FX.ts;   /* 시험용 느린 재생 (AE_FX.ts = 0.1 → 10배 느리게 · 기본 없음) */ if (hitStop > 0) { hitStop -= dt; dt = 0; } else if (slow > 0) { slow -= dt; dt *= 0.3; }
                 if (G2.evMark) { G2.evMark.t -= dt; if (G2.evMark.t <= 0) G2.evMark = null; }
                 update(dt); camera(); render(); ui(); mobTick();
