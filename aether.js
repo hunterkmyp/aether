@@ -3450,6 +3450,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
             function fixSave(s) {   // 1단계 저장도 읽는다
                 if (s.ride === undefined && s.fac && s.fac.stable) { s.ride = 1; s.mounts = ["bay"]; s.mount = "bay"; }   // 예전 마구간 말 → 견습 승마 + 밤색 말
                 eqMigrate(s);
+                if (s.bag) for (const k in s.bag) if (k === "qa" || k === "qb" || typeof s.bag[k] !== "number" || !isFinite(s.bag[k])) delete s.bag[k];   // t185 빠른 칸 버그로 저장에 남은 잘못된 값 지우기
                 if (s.wv === undefined) {   // 2026-11-30 카르나스 재구성(정본 지명 · 연맹 메인 다시 씀) 이전 저장 변환
                     if (s.side === 1 && typeof s.q === "number" && s.q < 19) { s.q = [0, 0, 2, 3, 4, 4, 4, 4, 4, 5, 6, 7, 10, 11, 12, 15, 16, 17, 18][s.q] || 0; s.qp = 0; }   /* 연맹 메인: 옛 번호 → 같은 레벨대의 새 번호 (3부 q33~ 은 그대로) */
                     if (s.p && s.p[0] >= 2100 && s.p[1] > -2300) s.p = null;   /* 카르나스 땅 모양이 바뀜 → 고향 화로에서 다시 시작 */
@@ -3825,6 +3826,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 if (e === pc && e !== player) { pc = player; say("조종하던 용병이 쓰러져 주인공으로 돌아옵니다", P.orange, 2.5); }
                 if (e === player) { pc = player; deadT = 4; G2.deaths++; say("쓰러졌습니다 — 가까운 성소에서 다시 일어납니다", P.red, 3); api.sfx("lose"); return; }
                 if (e.kind === "merc") { if (e.merc.mem) e.merc.mem.dn++; e.downT = facLv("temple") ? 15 : 30; floatTxt(e.p, "쓰러짐", "#ff6b81", 9); say(`${e.name} 이(가) 쓰러졌습니다 (사제의 되살리기 · 전투가 끝나면 다시 일어남)`, P.orange, 2.5); return; }
+                if (!e.F) { floatTxt(e.p, "쓰러짐", "#ff6b81", 9); if (player.target === e) player.target = null; return; }   /* t185 */
                 if (e.F && e.F.boss) bossSay(e, 3); slow = e.F && e.F.boss ? 0.28 : 0; sparks(e.p, "#e8e0d0", e.F && e.F.boss ? 40 : 18);   /* t115: F 가 없는 개체(주사위 아군 등)가 쓰러질 때 오류 방지 */ api.sfx("boom"); G2.kills++; tanDrop(e); if (e.team === 1 && e.F && e.F.boss && Math.random() < 0.5) { G2.cores = G2.cores || {}; G2.cores[e.kind] = (G2.cores[e.kind] || 0) + 1; say(`보스 핵 획득: ${e.F.name}의 핵 (대장장이에게 가져가 무기 · 장신구로 연성)`, "#ff9ad8", 4); }
                 if (player.target === e) player.target = null;
                 const xp = Math.round(e.F.xp * (1 + 0.1 * (e.lv - 1)) * (e.lv < player.lv - 4 ? 0.3 : 1) * (e.leader ? 2.5 : 1)); gainXp(xp); if (e.leader) { dropLoot(e); const gb = 8 + e.lv * 3; G2.gold += gb; say(`무리 우두머리 처치! 골드 +${gb} · 경험치 ×2.5 · 전리품 한 번 더`, P.yellow, 3); G2.leaderK = (G2.leaderK || 0) + 1; questEv("leader:*"); } floatTxt([e.p[0], e.p[1] + 4, e.p[2]], `+${xp} 경험치`, "#b58cff", 8);
@@ -4010,8 +4012,9 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 return V.add(pc.p, [Math.sin(pc.yaw) * 20, 0, Math.cos(pc.yaw) * 20]);
             }
             function useSkill(s) {
-                if (s.basic && pc === player) player.lastBasic = t;
-                if (!s) return; if (paused && !s.react) { queued = s; say(`예약: ${s.name}`, P.cyan, 1.2); return; }
+                if (!s) return; if (s.basic && pc === player) player.lastBasic = t;
+                if (paused && !s.react) { queued = s; say(`예약: ${s.name}`, P.cyan, 1.2); return; }
+                if (s.quick != null) { canUse(s); return; }   // t185
                 if (!canUse(s)) return;
                 if (!s.basic && !s.react && pc.flags && pc.flags.vortexcore && Math.random() < 0.15) { for (const k in pc.cds) if (pc.cds[k] > 0) pc.cds[k] = Math.max(0, pc.cds[k] - 2); floatTxt(pc.p, "조율 핵: 대기 -2초", "#ffd479", 8); }   // 대리체의 조율 핵
                 const u = pc;
@@ -4236,7 +4239,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 if (!best && (e._rv = (e._rv || 0) - 1) < 0) { e._rv = 20; const r = rivalNear(e, e.guard ? 26 : 18); if (r) { e.threat.set(r, 0.8); best = r; } }   /* t168 가까운 앙숙 무리 */
                 return best;
             }
-            function foeShoot(e, T) { const F = e.F, from = [e.p[0], e.p[1] + 3 * (F.boss ? 2 : 1), e.p[2]], dir = V.norm(V.sub([T.p[0], T.p[1] + 2, T.p[2]], from)); projs.push({ p: from, v: V.mul(dir, F.arrow ? 60 : 34), elem: F.belem, dmg: F.dmg, r: 1.2, life: 2.5, col: F.bolt, size: F.arrow ? 0.5 : 0.9, team: 1, src: e, arrow: F.arrow, hitL: [], tf: T.team === 1 ? T : null }); api.sfx("shoot"); }
+            function foeShoot(e, T) { const F = e.F, from = [e.p[0], e.p[1] + 3 * (F.boss ? 2 : 1), e.p[2]], dir = V.norm(V.sub([T.p[0], T.p[1] + 2, T.p[2]], from)); projs.push({ p: from, v: V.mul(dir, F.arrow ? 60 : 34), elem: F.belem, dmg: F.dmg, r: 1.2, life: 2.5, col: F.bolt || "#c8b0ff", size: F.arrow ? 0.5 : 0.9, team: 1, src: e, arrow: F.arrow, hitL: [], tf: T.team === 1 ? T : null }); api.sfx("shoot"); }
             function aiStep(e, dt) {
                 if (e.dead) { e.deathT += dt; return; }
                 if (e.st.frozen || e.st.stun) { e.wind = 0; e.casting = null; return; }
@@ -4648,6 +4651,7 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) { const a = act[i], b = act[j], dx = b.p[0] - a.p[0], dz = b.p[2] - a.p[2], d = Math.hypot(dx, dz), m = a.r + b.r; if (d < m && d > 0.01) { const k = (m - d) / 2 / d; a.p[0] -= dx * k; a.p[2] -= dz * k; b.p[0] += dx * k; b.p[2] += dz * k; } }
                 // 투사체
                 for (const pr of projs) {
+                    if (!pr.hitL) pr.hitL = [];   // t185 순찰대 화살 · 불덩이에 맞은 목록이 없어 적에게 닿는 순간 오류가 나던 것
                     if (pr.tgt && !pr.tgt.dead) { const want = V.norm(V.sub([pr.tgt.p[0], pr.tgt.p[1] + 2, pr.tgt.p[2]], pr.p)), sp = V.len(pr.v); pr.v = V.mul(V.norm(V.add(V.norm(pr.v), V.mul(want, dt * 8))), sp); }
                     pr.p = V.add(pr.p, V.mul(pr.v, dt)); pr.life -= dt;
                     if (Math.random() < (pr.arrow ? 0.3 : 0.8)) parts.push({ p: pr.p.slice(), v: [(Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2], life: 0.3, max: 0.3, c: hex(pr.col), s: pr.size * 0.6, e: 1 });
@@ -5783,7 +5787,9 @@ const KTOWN={"wall-wood":[[0.4,1.0,-0.5,0.5,1.0,-0.4,0.5,1.0,-0.5,0.8,0.53,0.4],
                 for (const [k, ch] of chunks) if (Math.max(Math.abs(ch.cx - pcx), Math.abs(ch.cz - pcz)) > R + 2) { dropChunk(ch); chunks.delete(k); }
             }
             const dropChunk = (ch) => { gl.deleteBuffer(ch.mesh.b); if (ch.treeMesh) gl.deleteBuffer(ch.treeMesh.b); if (ch.impB) gl.deleteBuffer(ch.impB); if (ch.grassBuf) gl.deleteBuffer(ch.grassBuf.b); if (ch.flowersBuf) gl.deleteBuffer(ch.flowersBuf.b); };
-            const wallPush = (p, r) => { for (const [ax, az, bx, bz] of WALLS) { const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz; if (Math.abs(p[0] - ax) > 30 || Math.abs(p[2] - az) > 30) continue; let t2 = ((p[0] - ax) * vx + (p[2] - az) * vz) / L2; t2 = Math.max(0, Math.min(1, t2)); const cx = ax + vx * t2, cz = az + vz * t2, dx = p[0] - cx, dz = p[2] - cz, d = Math.hypot(dx, dz), m = r + 0.35; if (d < m && d > 0.0001) { p[0] = cx + dx / d * m; p[2] = cz + dz / d * m; } } };   // 건물 벽에 막힘
+            const WGR = new Map(); let WGN = 0;   // t185 벽을 30 단위 칸으로 나눠 둘레 칸 것만 봄 (전에는 모든 벽을 매번 검사 — 계산의 40%)
+            const wallNear = (x, z) => { while (WGN < WALLS.length) { const w = WALLS[WGN++], gx = Math.floor(w[0] / 30), gz = Math.floor(w[1] / 30); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = (gx + i + 5000) * 10000 + gz + j + 5000; let q = WGR.get(k); if (!q) WGR.set(k, q = []); q.push(w); } } return WGR.get((Math.floor(x / 30) + 5000) * 10000 + Math.floor(z / 30) + 5000); };
+            const wallPush = (p, r) => { const WN = wallNear(p[0], p[2]); if (WN) for (const [ax, az, bx, bz] of WN) { const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz; if (Math.abs(p[0] - ax) > 30 || Math.abs(p[2] - az) > 30) continue; let t2 = ((p[0] - ax) * vx + (p[2] - az) * vz) / L2; t2 = Math.max(0, Math.min(1, t2)); const cx = ax + vx * t2, cz = az + vz * t2, dx = p[0] - cx, dz = p[2] - cz, d = Math.hypot(dx, dz), m = r + 0.35; if (d < m && d > 0.0001) { p[0] = cx + dx / d * m; p[2] = cz + dz / d * m; } } };   // 건물 벽에 막힘
             const collide = (p, r) => { wallPush(p, r || 0.6); boxPush(p, (r || 0.6) + 0.3); if (CRACKS) for (const c2 of CRACKS) { if ((G2.cracks || {})[c2.id]) continue; const dx = p[0] - c2.x, dz = p[2] - c2.z, d = Math.hypot(dx, dz); if (d < 3.2 && d > 0.001) { p[0] = c2.x + dx / d * 3.2; p[2] = c2.z + dz / d * 3.2; } } const ch = chunks.get(Math.floor(p[0] / CH) + "," + Math.floor(p[2] / CH)); if (!ch) return; for (const o of ch.col) { const dx = p[0] - o.x, dz = p[2] - o.z, d = Math.hypot(dx, dz), m = o.r + r; if (d < m && d > 0.001) { p[0] = o.x + dx / d * m; p[2] = o.z + dz / d * m; } } };
 
             // ================================================================ 그리기 (낮 · 노을 · 밤 + 지역 색)
@@ -8224,7 +8230,7 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                 nib: ["교역로 지키기", "수정 협곡 무리의 우두머리 2마리 처치", ["무리 때문에 사금 항구로 가는 상단이 못 다녀!", "우두머리 둘만 치워 줘. 신용은 보석으로 갚을게!"]],
             };
             for (const r in RB) { const q4 = SIDEQ.find((q) => q.id === "r" + r + "4"); if (!q4) continue; const [nm, tx, sy] = RB[r], i4 = SIDEQ.indexOf(q4), raceNm = q4.name.split(" — ")[0];
-                SIDEQ.splice(i4, 0, { id: "r" + r + "b", start: 1, race: r, giver: q4.giver, name: raceNm + " — " + nm, minLv: 1, after: q4.after, steps: [{ ev: "leader:*", need: 2, text: tx + " (이름에 「우두머리」)" }], say: sy, xp: 400, give: { gold: 80 } }); q4.after = "r" + r + "b"; } }
+                SIDEQ.splice(i4, 0, { id: "r" + r + "b", start: 1, race: r, giver: q4.giver, name: raceNm + " — " + nm, minLv: 1, after: q4.after, steps: [{ ev: "leader:*", need: 2, text: tx + " (이름에 「우두머리」)" }], say: [sy[0] + " " + sy[1], sy[1], { silvari: "숲이 다시 숨을 쉬기 시작했어요. 은빛 숲은 이 은혜를 잊지 않을 거예요.", brondan: "하하, 속이 다 시원하군! 수레가 다시 다닐 수 있게 됐네. 자네 망치질 하나는 인정하지!", pukka: "멈췄다! 정말 멈췄어! 계산보다 훨씬 빠르잖아? 자네, 대단한 변수로군!", aeri: "바람이 맑아졌습니다. 이제 그대에게도 날개를 펼 자격이 있습니다.", naiad: "보세요, 물결이 다시 맑아졌어요. 호수가 당신께 고마워하고 있답니다.", kar: "좋다! 놈들의 목이 두 개, 틀림없군. 이제 너를 진짜 전사로 인정하마!", mornak: "발소리가 멎었다. 안개도 너를 기억할 것이다.", skylla: "증표를 확인했습니다. 무리는 썰물처럼 흩어졌군요. 훌륭합니다.", pelu: "훌륭한 사냥이었다! 오늘부터 초원은 너를 어른으로 부를 것이다!", ash: "그들이 비로소 잠들었구나. 고맙다… 우리도 조금은 쉴 수 있겠다.", nib: "상단이 다시 출발했어! 약속대로 신용은 보석으로 갚지. 역시 거래할 맛이 난다니까!" }[r]], xp: 400, give: { gold: 80 } }); q4.after = "r" + r + "b"; } }
             // 2026-11-30 대사집 의뢰(qreq) 기반 사이드 퀘스트 77개 — 어긋남 16 · 퀘스트 없던 인물 48 · 새 인물 13 (의뢰 · 완료 대사는 대사집에서, 아래 say 는 대사집이 없을 때만)
             SIDEQ.push(
                 { id: "d_king", giver: "king", name: "변경 요새의 칙서", minLv: 20, steps: [{ ev: "kill:skknight", need: 5, text: "변경 요새 길목(칼 무덤)을 포위한 해골 기사 5명 격퇴" }], say: ["변경 요새 길목(칼 무덤)을 포위한 해골 기사 5명 격퇴 — 부탁하네.", "잘 되어 가는군. 조금만 더 힘내게.", "고맙네. 약속한 보수일세."], give: { gold: 260 }, xp: 3637 },
@@ -8499,7 +8505,8 @@ a*=uK.y*(1.-smoothstep(70.,115.,distance(uCam,vW)));if(a<.012)discard;gl_FragCol
                     const tabs = ["역사", "지명", "몬스터", "업적", "호감도", "축제"].map((nm, i) => ({ t: (codexTab === i ? "▶ " : "") + nm, col: codexTab === i ? "#ffd479" : "#b8b0d0", on: () => { codexTab = i; winPage = 0; } }));
                     let rows = [], head = "";
                     if (codexTab === 0) { head = "멜리스의 역사 — 이야기가 진행되면 다음 장이 열립니다"; rows = CODEX_HIST.map(([nm, tx], i) => HIST_OPEN[i]() ? { t: `${i + 1}장. ${nm}`, sub: tx, dis: true } : { t: `${i + 1}장. ???`, col: "#6a6488", sub: "아직 알 수 없는 이야기", dis: true }); }
-                    if (codexTab === 1) { const n = CODEX_PLACE.filter((p) => G2.rv[p[2]]).length; head = `지명 사전 ${n}/${CODEX_PLACE.length} — 지역에 들어가면 열립니다`; rows = CODEX_PLACE.map(([nm, tx, rg]) => G2.rv[rg] ? { t: nm, col: G2.wc[rg] ? "#7ee07a" : "#e8e0f0", sub: `${REGIONS[rg].name} · ${tx}`, dis: true } : { t: "???", col: "#6a6488", sub: REGIONS[rg].name, dis: true }); }
+                    if (codexTab === 1) { for (const p of CODEX_PLACE) if (p[2] < 0) { const nm9 = p[0].replace(" (레이드)", ""), L9 = Object.values(LM).find((l) => l.name && l.name.endsWith("· " + nm9)); p[2] = L9 ? regionOf(L9.z, L9.x) : { "성채 도시 루미안": regionOf(LM.lumian.z, LM.lumian.x), "협곡 도시 타르쿠스": 12, "등대섬": 8, "폭풍의 소용돌이 군도": 9 }[nm9] ?? 10; }   /* t185 -1 이면 REGIONS[-1] 을 읽어 창이 열리지 않던 것 */
+                        const n = CODEX_PLACE.filter((p) => G2.rv[p[2]]).length; head = `지명 사전 ${n}/${CODEX_PLACE.length} — 지역에 들어가면 열립니다`; rows = CODEX_PLACE.map(([nm, tx, rg]) => G2.rv[rg] ? { t: nm, col: G2.wc[rg] ? "#7ee07a" : "#e8e0f0", sub: `${REGIONS[rg].name} · ${tx}`, dis: true } : { t: "???", col: "#6a6488", sub: REGIONS[rg].name, dis: true }); }
                     if (codexTab === 2) { const ks = Object.keys(CODEX_MON), n = ks.filter((k) => G2.mk[k]).length; head = `몬스터 도감 ${n}/${ks.length} — 한 번 쓰러뜨리면 열립니다`; rows = ks.map((k) => G2.mk[k] ? { t: `${FOES[k] ? FOES[k].name : k} · ${G2.mk[k]}마리`, sub: CODEX_MON[k], dis: true } : { t: "???", col: "#6a6488", sub: "아직 만나지 못한 몬스터", dis: true }); }
                     if (codexTab >= 3) { const r2 = s18Tab(codexTab); head = r2.head; rows = r2.rows; }
                     return { text: [head], rows: tabs.concat(rows) };
